@@ -120,8 +120,10 @@ live-user-testing pass is still outstanding (see previous entry).
 ## 2026-08-05 — first live-driven pass (layout/menus/buttons/flows)
 
 First pass that actually drives the running app rather than only reading
-source, using the new `run-mditor` skill (raw CDP, no OS-level screen
-access - see `docs/decisions.md`). Organized loosely around Nielsen's
+source, using the new `run-mditor` skill (raw CDP; done via `text`/`dom`
+DOM dumps only, in the mistaken belief no pixel screenshots were possible
+here - corrected later the same day, see `docs/decisions.md`'s "real
+screenshots via CDP" entry). Organized loosely around Nielsen's
 heuristics; flows exercised safely (no native dialogs - see the skill's
 Gotchas for why those are off-limits here).
 
@@ -217,3 +219,119 @@ orphan (confirmed via `ps aux` after a "clean" quit). Fixed by spawning
 both with `detached: true` and killing the whole process group via the
 negative PID. Re-verified clean after the fix - see the skill's own
 Gotchas/history for detail; not an MDitor bug, a driver-tooling one.
+
+---
+
+## 2026-08-05 — first visual/design audit (real screenshots via CDP)
+
+Corrected a wrong assumption from the prior pass (no pixel screenshots
+possible here) - `Page.captureScreenshot` works fine despite the missing
+OS screen-capture permissions (see `docs/decisions.md`'s "real
+screenshots via CDP" entry). This pass used real PNGs of the toolbar,
+both themes, both dialogs, and an open file tree with real content -
+not DOM dumps.
+
+### Confirmed findings
+
+- **The toolbar mixes four distinct button visual languages** in one
+  contiguous cluster: circular icon-only buttons (`?`, Settings gear),
+  plain-text toggle buttons with a border-only active state (Files, TOC,
+  GH Ext), and a segmented pill control with a filled active state
+  (Split/Tabs). No single unifying "this is pressed/on" visual language
+  across the toolbar - a user has to learn the active-state look
+  separately for each button group. Visible in every toolbar screenshot;
+  not a subtle effect.
+- **The resize divider has no visual affordance.** It's a bare 6px
+  hairline with no grip/dots icon and no visible hover-state change in a
+  static capture - nothing signals "drag this" to a first-time user, on
+  top of the earlier-logged lack of keyboard operability.
+- **Editor and preview panes have different left-padding rhythm.**
+  Measured from screenshots: editor content sits ~44px from its pane's
+  left edge (line-number gutter + content), preview content sits ~70px
+  from its pane's left edge. Modest but measurable and consistent across
+  captures - a rigorous pass would reconcile these.
+
+### Confirmed strengths (worth preserving, not just fixing)
+
+- FileTree correctly bolds folder names and uses regular weight for
+  files - a real, working visual hierarchy cue, not just indentation.
+- SettingsDialog's inline hint text (e.g. *"GitHub's renderer strips
+  `<u>`; pick `<ins>` for github.com compatibility"*) is genuinely good,
+  specific microcopy explaining *why* a setting matters, not just what
+  it does.
+- Both dialogs share one consistent header/close-button/separator
+  pattern; ShortcutsDialog's keycap styling and FILE/EDITING/VIEW
+  grouping read cleanly.
+- Typography hierarchy in the preview (H1 vs H2 size/weight step) and
+  in the editor (heading-line underline decoration in the source view)
+  both read correctly in both themes.
+
+### Three false alarms, rigorously chased down and disproven (logged so they aren't re-litigated)
+
+All three looked like real bugs on first read and turned out not to be -
+each is now a Gotcha in the skill so the next pass doesn't re-derive them:
+
+1. **"Settings/Shortcuts dialogs ignore dark mode"** - two screenshots
+   showed a white dialog over a dark toolbar. Root cause: I'd mutated
+   `localStorage.settings.theme` via `eval` from *outside* React without
+   a `reload()`, so the dialog rendered React's stale in-memory `theme`
+   while the toolbar's CSS class (set imperatively) reflected a
+   different value. A clean, controlled repro (explicit `theme: 'dark'`
+   + `reload` + `getComputedStyle` on `.dialog`) showed perfect
+   consistency: `rgb(13, 17, 23)` background, correct radio selection,
+   correct toolbar. Not a real bug.
+2. **"`Files` toggle doesn't get the active-state styling `TOC`/`GH Ext`
+   get"** - `click-text Files` toggled it *off* from an unknown
+   already-on persisted state, so the button legitimately had no
+   `active` class. Confirmed via an explicit `fileTreeVisible: true` +
+   reload + `getComputedStyle` check: identical `rgb(47, 129, 247)`
+   border on both buttons. Not a real bug.
+3. **A suspected localStorage-flush/data-loss bug in `quit`'s
+   process-group SIGTERM** - chased with five separate controlled
+   reproductions (single-key write, multi-field write, double-reload
+   pattern, immediate-quit, and the exact original sequence);
+   `localStorage` persisted correctly across `launch`→`quit`→`launch`
+   in every one. Concluded the original anomaly was a one-off artifact
+   of an earlier *manual* `pkill` cleanup (bypassing the driver's proper
+   `quit` path), not a systemic issue - see `docs/decisions.md`.
+
+### Not yet done
+
+No rigorous WCAG contrast-ratio measurement (would need actual computed
+luminance, not eyeballing) - the "contrast looks comfortable in both
+themes" note above is a qualitative impression, not a certified
+accessibility check. No screenshots taken of the FileTree in light mode,
+of a long document scrolled mid-way, or of narrow/resized window widths
+(responsive behavior untested).
+
+---
+
+## 2026-08-05 — follow-up: the 3 confirmed design findings fixed
+
+Fixed all three confirmed findings from the design-audit pass above
+(`app.css`, `theme.ts` in `src/renderer/editor/`).
+
+1. **Toolbar's four active-state visual languages → one.** `button.active`
+   no longer sets `border-color` - it was the border ring that made
+   standalone toggles (Files/TOC/GH Ext) look different from the
+   segmented Split/Tabs control, which structurally can't show a border
+   (`.view-toggle button { border: none }`). Now every toggle uses the
+   same soft-accent-fill + accent-text look, borderless. `.tab-strip-tab`
+   and `.filetree-hidden-toggle` have their own fully self-contained
+   `.active` rules at higher specificity, so they're unaffected.
+2. **Resize divider now has a real affordance.** Added a small column of
+   dots centered on the divider (`::after`, pure CSS, no new markup) -
+   dim at rest, switching to the pane background color on hover so it
+   stays visible against the divider's own accent-colored hover state.
+3. **Editor/preview padding rhythm.** First attempt bumped
+   `.cm-content`'s padding - wrong direction (editor's offset from its
+   pane edge, ~42px, was already *larger* than preview's, ~33px;
+   increasing it further widened the gap instead of closing it - caught
+   this via `getBoundingClientRect` math before it shipped). Corrected
+   by raising `.preview`'s left padding 32px → 40px instead. Measured
+   gap: ~9px → ~0.85px.
+
+All three verified live via `run-mditor` (`getComputedStyle`,
+`getBoundingClientRect`, and real screenshots in both themes), not just
+typechecked. Confirmed via screenshot in light mode too - no regression
+there.

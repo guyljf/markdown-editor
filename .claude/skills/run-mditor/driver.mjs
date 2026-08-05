@@ -42,6 +42,7 @@ import * as path from 'node:path';
 const APP_DIR = path.resolve(import.meta.dirname, '../../..');
 const VITE_PORT = 5173;
 const CDP_PORT = 9222;
+const SHOT_DIR = process.env.SCREENSHOT_DIR || '/tmp/mditor-shots';
 
 let viteProc = null;
 let electronProc = null;
@@ -193,6 +194,22 @@ const COMMANDS = {
   async dom(sel) {
     const expr = `(document.querySelector(${JSON.stringify(sel || 'body')})?.outerHTML ?? '(NOT FOUND)').slice(0, 4000)`;
     log((await evaluate(expr)).value);
+  },
+
+  async ss(name) {
+    // Real pixel screenshot via CDP's own compositor output
+    // (Page.captureScreenshot) - NOT the OS screen. This works even
+    // though this sandbox has neither Accessibility nor Screen-Recording
+    // permission (macOS `screencapture`/`osascript` fail here) because
+    // it never touches the OS display buffer - it's the same mechanism
+    // headless browser testing uses. Corrects an earlier wrong assumption
+    // in this skill that no screenshots were possible at all here.
+    await cdpSend('Page.enable');
+    const shot = await cdpSend('Page.captureScreenshot', { format: 'png' });
+    fs.mkdirSync(SHOT_DIR, { recursive: true });
+    const file = path.join(SHOT_DIR, (name || `ss-${nextId}`) + '.png');
+    fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+    log('screenshot:', file);
   },
 
   async 'click-text'(text) {

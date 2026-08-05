@@ -1,6 +1,6 @@
 ---
 name: run-mditor
-description: Build, launch, and drive the MDitor Electron desktop app (markdown editor) - for running it, starting it, taking a "screenshot" (DOM/text dump - no OS screen access in this sandbox), inspecting its UI, checking toolbar tooltips, or testing a change actually works. Use whenever asked to run/start/screenshot/test-drive MDitor or verify a fix in the running app.
+description: Build, launch, and drive the MDitor Electron desktop app (markdown editor) - for running it, starting it, taking a real pixel screenshot (via CDP, works even with no OS screen-capture permission), inspecting its UI, checking toolbar tooltips, or testing a change actually works. Use whenever asked to run/start/screenshot/test-drive MDitor, verify a fix in the running app, or audit its visual design.
 ---
 
 MDitor is an Electron + React + CodeMirror desktop markdown editor
@@ -43,6 +43,7 @@ wasn't installed).
 | command | what it does |
 |---|---|
 | `launch` | build main/preload, start Vite + Electron (with CDP on :9222), connect, wait for the toolbar to actually mount |
+| `ss [name]` | real PNG screenshot via `Page.captureScreenshot` → `$SCREENSHOT_DIR/<name>.png` (default dir `/tmp/mditor-shots`) |
 | `text [css-sel]` | print `innerText` of a selector (default: `document.body`) |
 | `dom [css-sel]` | print `outerHTML` of a selector, truncated to 4000 chars |
 | `titles [css-sel]` | print `{text, title}` for every match (default: `.toolbar button`) - the tooltip/discoverability check |
@@ -83,15 +84,21 @@ into). Ctrl-C to quit.
   modify `launch`/`quit`, re-verify with `ps aux | grep -E
   "vite|dist-main/main/main.js"` after a `quit` - a silent "stopped."
   is not proof nothing is still running.
-- **No screen access in this sandbox.** The shell driving this has
-  neither the macOS Accessibility permission (so `osascript`
-  System-Events UI scripting fails: `"osascript is not allowed
-  assistive access"`) nor Screen Recording (`screencapture` fails:
-  `"could not create image from display"`), and neither can be granted
-  non-interactively. There is no pixel screenshot here - `text`/`dom`
-  are the substitute. If your environment *does* have those
-  permissions, plain `screencapture`/`osascript` work fine alongside
-  this driver; just not verified in this session.
+- **No *OS-level* screen access in this sandbox - but real screenshots
+  still work.** The shell driving this has neither the macOS
+  Accessibility permission (`osascript` System-Events UI scripting
+  fails: `"osascript is not allowed assistive access"`) nor Screen
+  Recording (`screencapture` fails: `"could not create image from
+  display"`), and neither can be granted non-interactively. An earlier
+  version of this skill wrongly concluded from that there were *no*
+  screenshots available at all and used `text`/`dom` DOM dumps as a
+  substitute. That was wrong: CDP's `Page.captureScreenshot` (the `ss`
+  command) renders Chromium's own compositor output directly - the same
+  mechanism headless browser testing uses - and never touches the OS
+  display buffer, so it's completely unaffected by the missing
+  permissions. Use `ss` for anything visual (layout, spacing, color,
+  contrast); `text`/`dom` remain useful for content/state assertions
+  where reading the DOM is more precise than eyeballing a pixel.
 - **`playwright-core` cannot be installed.** `npm install
   playwright-core` 401s - this project's registry is a private
   Artifactory proxy that only serves packages already vendored. That's
@@ -100,10 +107,12 @@ into). Ctrl-C to quit.
   New/Open/Open Folder/Save (with no file yet)/Save As, or calling
   `window.api.openFile()` / `openFolder()` / `saveFileAs()` /
   `confirmDiscard()` via `eval`, pops a real native macOS dialog
-  (open/save picker, or the Save/Don't Save/Cancel prompt). This driver
-  cannot see or click it - there's no screen access - so the **only**
-  way to clear one is `quit`, which kills the whole Electron process
-  out from under it. Safe alternative for testing the save-error path:
+  (open/save picker, or the Save/Don't Save/Cancel prompt). Unlike the
+  app's own window, native OS dialogs are *not* part of Chromium's page
+  surface, so neither `ss` nor `eval`/DOM queries can see or click them -
+  the **only** way to clear one is `quit`, which kills the whole
+  Electron process out from under it. Safe alternative for testing the
+  save-error path:
   call `window.api.saveFile({path, content})` directly with a path
   whose directory doesn't exist - that one has no dialog, just resolves
   to `null` and shows a dismissable-later error box (see below).
@@ -126,6 +135,17 @@ into). Ctrl-C to quit.
   because nothing is serving `:5173` anymore. That's why the driver
   launches Vite and Electron as two independent child processes it
   holds direct handles to, instead of shelling out to `npm run dev`.
+- **`click-text`/`click` toggle state - don't assume the "off" starting
+  point.** `fileTreeVisible`, `ghMode`, view mode, etc. all persist across
+  launches via `localStorage`. Toggling one with `click-text` when you
+  don't actually know its current value can leave it in either state -
+  chased two "real bugs" (an inactive-looking `Files` toggle, an
+  inconsistent theme) through several rounds before realizing both were
+  just this: the click landed on the opposite transition than assumed.
+  When a check depends on precise state, set it explicitly via `eval`
+  (`localStorage` read-modify-write + `reload`) instead of toggling blind,
+  and confirm with `getComputedStyle`/`className` - not just a screenshot
+  read at a glance.
 - **The CDP page target exists before React has mounted anything.**
   Electron has no "page finished rendering" signal over CDP - connecting
   right after the endpoint comes up can see a body with 0-100 chars

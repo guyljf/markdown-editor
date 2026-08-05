@@ -105,4 +105,40 @@ personal) stays ignored.
 - Leave `.claude/` fully gitignored, keep the skill local-only — rejected,
   defeats the point of a "run this from a clean machine" skill.
 
+**Status:** superseded (partially) by the 2026-08-05 "real screenshots via
+CDP" entry below — the "no pixel screenshots either" and "no ... pixel
+screenshots" claims above were wrong. `Page.captureScreenshot` renders
+Chromium's own compositor output and never touches the OS display buffer,
+so it works fine despite the missing Accessibility/Screen-Recording
+permissions. Everything else in this entry (raw CDP over Playwright,
+DOM-level `.click()`, the `.gitignore` carve-out) still stands.
+
+---
+
+## 2026-08-05 — Correction: real screenshots work fine via CDP after all
+
+**Context:** The entry above concluded "no pixel screenshots" from the
+sandbox lacking Accessibility/Screen-Recording permission, and built
+`docs/usability-notes.md`'s live-driven pass entirely on `innerText`/
+`outerHTML` dumps as a result. That conflated two unrelated things: macOS
+OS-level screen capture (`screencapture`, `osascript` UI scripting - both
+genuinely blocked, need TCC permissions this session doesn't have) versus
+CDP's `Page.captureScreenshot`, which renders the page's own compositor
+output and needs neither permission - it's the same mechanism headless
+browser testing has always used. Tried it directly: it works, produced a
+real, correct PNG of the running app on the first attempt.
+
+**Decision:** Added an `ss [name]` command to `driver.mjs` using
+`Page.captureScreenshot`, corrected `SKILL.md`'s Gotchas and description
+to stop claiming screenshots are impossible, and left `text`/`dom` in
+place for content/state assertions where they're more precise than
+eyeballing a pixel. Native OS dialogs (open/save pickers, the
+Save/Don't-Save/Cancel prompt) remain genuinely unreachable either way -
+those are outside Chromium's page surface entirely, not a permissions
+issue - so the "never trigger a real native dialog" gotcha stands
+unchanged.
+
+**Alternatives considered:** none - this was a bug (wrong conclusion from
+under-testing an assumption), not a design tradeoff.
+
 **Status:** active
