@@ -48,6 +48,7 @@ wasn't installed).
 | `titles [css-sel]` | print `{text, title}` for every match (default: `.toolbar button`) - the tooltip/discoverability check |
 | `click <css-sel>` | `.click()` via DOM, not OS coordinates |
 | `click-text <text>` | click the first button/link/`[role=button]` whose text matches |
+| `key <key>` | dispatch a synthetic `keydown`+`keyup` for `document`-level listeners (won't reach CodeMirror's own keymaps) |
 | `eval <js>` | `Runtime.evaluate` the expression, print the JSON result |
 | `reload` | `location.reload()` and reconnect (reload invalidates the CDP execution context) |
 | `quit` | kill Electron + Vite, close the socket |

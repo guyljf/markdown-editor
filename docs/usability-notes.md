@@ -114,3 +114,70 @@ Not touched this round: FileTree/Toc ARIA semantics, dialog focus trapping,
 keyboard-operable resize divider, simultaneous fixed-width side panels, `GH
 Ext` having no in-content affordance, no autosave/crash recovery. And the
 live-user-testing pass is still outstanding (see previous entry).
+
+---
+
+## 2026-08-05 — first live-driven pass (layout/menus/buttons/flows)
+
+First pass that actually drives the running app rather than only reading
+source, using the new `run-mditor` skill (raw CDP, no OS-level screen
+access - see `docs/decisions.md`). Organized loosely around Nielsen's
+heuristics; flows exercised safely (no native dialogs - see the skill's
+Gotchas for why those are off-limits here).
+
+### Flows verified working correctly
+
+- **Folder browser renders real content.** Toggling "Files" on an
+  already-open folder (via the persisted last-folder path) shows the
+  correct nested tree (folders collapsible, files listed, correct
+  indentation) - matches source expectations.
+- **GH Ext toggle correctly changes rendering.** Off → 0 rendered
+  `.markdown-alert` callouts (raw blockquote fallback). On → 2 rendered
+  callouts with icon + "Note"/"Tip" label. Confirms the feature works as
+  documented, not just as coded.
+- **Both dialogs (Shortcuts, Settings) open with real content and close
+  correctly on Escape.** No hangs, no dead focus traps that block Escape
+  itself.
+- **TOC click-to-scroll works in *both* panes**, editor and preview,
+  landing within ~20px of each other for the same heading (editor via
+  CodeMirror scrollTop, preview via smooth-scroll to the heading element).
+- **The resize divider's drag math is correct** - simulated a
+  mousedown/mousemove/mouseup drag to 75% width and the workspace grid
+  columns updated exactly as expected (`50% 6px 50%` → `75% 6px 25%`).
+- **Split ⇄ Tabs view-mode switching is clean** - tab strip
+  appears/disappears correctly, `aria-selected` flips correctly when
+  switching between Editor/Preview tabs.
+
+### Two false alarms (methodology, not app bugs - logged so they aren't re-litigated)
+
+- Checking `.filetree`/alert counts immediately after a click sometimes
+  came back empty/stale - not a bug, just React state + an async IPC
+  round-trip (folder scan) not having resolved yet before the very next
+  CDP call landed. Needed a short (200-500ms) delay after any click that
+  triggers an IPC call before reading DOM state.
+- `document.body.innerText.includes("[!NOTE]")` was `true` even with GH
+  Ext *on* and alerts properly rendered - not a rendering bug. The
+  welcome doc's own prose literally says `> [!NOTE]` as an example
+  inside the rendered alert body. Scoping the check to
+  `.workspace-preview .markdown-alert` (element count, not raw text
+  search) gave the real signal.
+
+### One new finding from actually driving it
+
+- **No loading indicator while a folder is being scanned.** Opening a
+  folder (or auto-reopening the last one on launch) has no "scanning…"
+  state anywhere in `FileTree.tsx` or `App.tsx` (confirmed absent -
+  no `loading`/`isLoading` in either file). For a large directory this
+  reads as visibility-of-system-status violation: the panel is just
+  empty or stale-looking until the scan resolves, with nothing telling
+  the user it's still working. Not yet triaged into `docs/decisions.md`.
+
+### Housekeeping
+
+Testing used the user's real dev-profile `localStorage` (Electron's
+shared unpackaged-app profile, not the installed MDitor.app) since that's
+what `npm run dev`/the driver load. Settings were restored to their
+original captured values (`showWelcomeOnLaunch: false`, `defaultView:
+"tabs"`, `activeTab: "preview"`, `tocVisible: true`, `fileTreeVisible:
+false`) before finishing. `lastFolder` (a real project of the user's) was
+only ever read, never modified.

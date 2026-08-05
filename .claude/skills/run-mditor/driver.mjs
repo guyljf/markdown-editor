@@ -213,6 +213,22 @@ const COMMANDS = {
     log((await evaluate(expr)).value);
   },
 
+  async key(k) {
+    // Dispatches a synthetic keydown+keyup with the given `key` value on
+    // document. Works for global `window.addEventListener('keydown', ...)`
+    // listeners (e.g. this app's "?" shortcuts-dialog opener) since those
+    // read plain DOM KeyboardEvents, not React's synthetic event system.
+    // Won't reach CodeMirror's own keymaps (those need real Input-domain
+    // events) - fine for menu/dialog shortcuts, not for editor keybindings.
+    const expr = `(() => {
+      const opts = { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true };
+      document.dispatchEvent(new KeyboardEvent('keydown', opts));
+      document.dispatchEvent(new KeyboardEvent('keyup', opts));
+      return 'dispatched';
+    })()`;
+    log((await evaluate(expr)).value);
+  },
+
   async reload() {
     await evaluate('location.reload()');
     await new Promise((r) => setTimeout(r, 1000));
