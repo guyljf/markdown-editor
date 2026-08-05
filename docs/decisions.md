@@ -67,3 +67,42 @@ richer surface (it's next to the other startup-defaults controls, with a
   if more startup-only settings want a menu presence later.
 
 **Status:** active
+
+---
+
+## 2026-08-05 — Drive MDitor via raw CDP, not Playwright; carve `.claude/skills/` out of `.gitignore`
+
+**Context:** Wanted a repeatable way to launch and drive the app (not just
+read its source) to verify usability fixes live, and to leave that
+capability behind as a project skill (`.claude/skills/run-mditor/`) instead
+of a one-off scratch script. Two obstacles: `playwright-core` can't be
+installed (this project's npm registry is a private Artifactory proxy that
+401s on anything not already vendored), and the sandbox driving this has
+neither the macOS Accessibility nor Screen-Recording permission (no
+`osascript` UI scripting, no `screencapture`) — so no OS-level clicking or
+pixel screenshots either. Separately, `.gitignore` had a blanket `.claude/`
+line, which would have made any project skill invisible to git — local to
+one machine only, never reaching a clone or a teammate.
+
+**Decision:** `.claude/skills/run-mditor/driver.mjs` talks directly to
+Electron's DevTools Protocol using Node's built-in `fetch`/`WebSocket` (Node
+22+) — no dependency to install. All interaction is DOM-level
+(`Runtime.evaluate` + `.click()`), no OS-level clicking; all observation is
+`innerText`/`outerHTML` dumps, no pixel screenshots. `.gitignore` changed
+from `.claude/` to `.claude/*` + `!.claude/skills/`, so skills are tracked
+and committed while `.claude/settings.local.json` (and anything else
+personal) stays ignored.
+
+**Alternatives considered:**
+- Install `playwright-core` for the real `_electron` driver — rejected,
+  registry blocks it (see Context).
+- Grant Accessibility/Screen-Recording to get real screenshots — rejected,
+  can't be done non-interactively from this session; would need the user
+  to grant it in System Settings themselves. Worth revisiting if a future
+  session runs with those permissions already granted — `screencapture`/
+  `osascript` would work fine alongside the CDP driver, just unverified
+  here.
+- Leave `.claude/` fully gitignored, keep the skill local-only — rejected,
+  defeats the point of a "run this from a clean machine" skill.
+
+**Status:** active
