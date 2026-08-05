@@ -6,4 +6,5 @@ dist-renderer/
 .DS_Store
 .vscode/
 .idea/
-.claude/
+.claude/*
+!.claude/skills/
