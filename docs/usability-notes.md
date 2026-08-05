@@ -1,0 +1,78 @@
+# Usability notes
+
+Running log of usability findings, one dated entry per pass. Append new entries;
+don't edit or delete old ones (strike through if superseded, with a note on what
+changed it). Pair with `docs/decisions.md` for what we actually decided to do
+about a finding.
+
+---
+
+## 2026-08-05 — initial code-grounded pass
+
+First usability review of MDitor, done by reading the renderer source directly
+(no live user testing yet — see "Not yet done" below). Scope: `App.tsx`,
+`Toolbar.tsx`, `FileTree.tsx`, `SettingsDialog.tsx`, `ShortcutsDialog.tsx`,
+`Tooltip.tsx`, `Toc.tsx`, `Editor.tsx`, `Preview.tsx`, `app.css`, `menu.ts`.
+
+### Findings
+
+1. **Silent save/open/read failures.** No try/catch around `fs.writeFile` /
+   `fs.readFile` in `ipc.ts` (`FileSave` ~L173-179, `FileOpen` ~L122-133); no
+   error surfacing in `App.tsx`'s `onSave`/`onOpen`/`openPath`. A failed save
+   gives the user zero feedback — the dirty dot just stays lit. Highest-impact
+   gap found: this is a data-loss risk, not polish.
+2. **Broken menu item.** `menu.ts` (~L134-137) has a View-menu "Show Welcome on
+   Launch" item sending `toggleWelcomeOnLaunch`; `App.tsx`'s `onMenuAction`
+   switch has no case for it — silent no-op. Also not rendered as a checkbox,
+   so it can't reflect current state even if wired. Duplicate control exists
+   (and works) in `SettingsDialog.tsx` (~L163-170).
+3. **Onboarding doc teaches a shortcut that doesn't exist.** `welcome.md`
+   (~L61) tells new users Find/Replace is `Cmd/Ctrl+Alt+F`; CodeMirror's actual
+   `searchKeymap` has no such binding. Real shortcuts are `F3`/`Shift+F3`
+   (correctly documented in `ShortcutsDialog.tsx` ~L41-43). First-run content
+   actively misleads.
+4. **Inconsistent unsaved-changes UX.** Closing the window/app uses a native
+   3-option dialog (Save / Don't Save / Cancel — `main.ts` ~L83-111). But
+   New / Open / opening a different file from the tree uses a bare
+   `window.confirm('Discard unsaved changes?')` (`App.tsx` ~L189, 198, 228) —
+   only OK/Cancel, no "save first" option, no styling consistency with the
+   rest of the app's dialogs.
+5. **Dead `Tooltip` component + inconsistent toolbar titles.**
+   `components/Tooltip.tsx` is fully built (styled in `app.css` ~L84-132) but
+   never imported anywhere. Toolbar instead relies on plain `title` attrs,
+   inconsistently: `Files` and the `?`/gear icons have them, `New`/`Open`/
+   `Open Folder`/`Save`/`Save As`/`TOC`/`GH Ext`/`Split`/`Tabs` don't
+   (`Toolbar.tsx` ~L80-153). Shortcut hints aren't surfaced where they'd help
+   most.
+
+### Other observations (lower priority, not yet triaged into decisions.md)
+
+- FileTree has no tree ARIA semantics (`role="tree"/treeitem"`,
+  `aria-expanded`) — operable but not identifiable to assistive tech.
+  Everything defaults expanded (`FileTree.tsx` ~L27), so keyboard Tab order
+  through a large repo is long.
+- Toc never marks the "current" heading while scrolling (no `aria-current`).
+- Dialogs (`SettingsDialog.tsx`, `ShortcutsDialog.tsx`) have no focus trap /
+  initial focus — Tab can escape the modal into the app behind it.
+- Resize divider (`App.tsx` ~L522-527) has `role="separator"` but isn't
+  keyboard-operable (no `tabIndex`, no arrow-key handler).
+- FileTree and Toc are both fixed-width (240px), no resize handle — only the
+  editor/preview divider is draggable. Both can be open simultaneously with no
+  visual cue they're independent stacked panels, which can surprise a user
+  toggling both from adjacent toolbar buttons.
+- `GH Ext` toggle silently changes whether alerts/footnotes/emoji shortcodes
+  render, with no in-editor/in-preview affordance when a document needs it and
+  it's off.
+- No autosave / crash-recovery draft persistence — a force-quit or crash loses
+  any unsaved buffer.
+- Genuine strengths worth preserving: `welcome.md` first-run tour (beyond the
+  one broken shortcut), native quit-confirmation flow (`main.ts`), mermaid
+  inline error rendering (`Preview.tsx` ~L133-139), dark-mode CodeMirror theming
+  (`app.css` ~L689-717), thorough mac/Windows-aware `ShortcutsDialog.tsx`.
+
+### Not yet done
+
+This pass was 100% code-reading, no live user testing. Still open: actually
+watching someone unfamiliar with the app use it (cold start, no README), which
+would likely surface different problems than a code audit can (e.g. whether the
+toolbar icon set is guessable, whether split-vs-tabs is an obvious choice).
