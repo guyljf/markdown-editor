@@ -22,7 +22,7 @@ import {
   saveShowHiddenFiles,
 } from './settings';
 import { exportPreviewToPdf } from './export';
-import type { FolderResult } from '../shared/types';
+import type { FolderResult, Draft } from '../shared/types';
 import welcomeContent from './welcome.md?raw';
 
 const INITIAL_SETTINGS = loadSettings();
@@ -63,6 +63,16 @@ export default function App(): JSX.Element {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
 
+  // A leftover draft file here means the app didn't shut down cleanly
+  // last time (crash, force-quit) while something was unsaved. Checked
+  // once on mount, before the autosave effect below gets a chance to
+  // clear it (dirty starts false on a fresh mount, which would otherwise
+  // race with this load).
+  const [recoveryDraft, setRecoveryDraft] = useState<Draft | null>(null);
+  useEffect(() => {
+    void window.api.loadDraft().then(setRecoveryDraft);
+  }, []);
+
   const dirty = buffer !== savedContent;
 
   const basePath = useMemo(() => {
@@ -75,6 +85,22 @@ export default function App(): JSX.Element {
     const state = EditorState.create({ doc: buffer, extensions: buildExtensions() });
     return extractHeadings(state);
   }, [buffer]);
+
+  // Last heading at or before the given editor line - shared by the TOC's
+  // "current heading" tracking and takeMeThere's editor->preview mapping.
+  const headingIndexForLine = useCallback(
+    (line: number): number => {
+      let idx = 0;
+      for (let i = 0; i < headings.length; i++) {
+        if (headings[i]!.line <= line) idx = i;
+        else break;
+      }
+      return idx;
+    },
+    [headings],
+  );
+
+  const [currentHeadingIndex, setCurrentHeadingIndex] = useState(0);
 
   useEffect(() => {
     const base = filePath ? filePath.split(/[\\/]/).pop() : 'Untitled';
@@ -99,6 +125,22 @@ export default function App(): JSX.Element {
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, [settings.theme]);
+
+  // Crash-recovery snapshot. While there's unsaved content, debounce a
+  // draft to a file via IPC (not localStorage - see ipc.ts's DraftSave
+  // handler for why); once it's saved (dirty goes false, whichever way -
+  // Save, discard, New) there's nothing to recover, so clear it
+  // immediately rather than let a stale draft outlive its usefulness.
+  useEffect(() => {
+    if (!dirty) {
+      void window.api.clearDraft();
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      void window.api.saveDraft({ filePath, content: buffer, timestamp: Date.now() });
+    }, 2000);
+    return () => window.clearTimeout(handle);
+  }, [buffer, dirty, filePath]);
 
   // Remember the current layout (view mode, TOC, file tree) so it's restored
   // on next launch instead of resetting to hardcoded defaults.
@@ -171,6 +213,35 @@ export default function App(): JSX.Element {
     };
   }, [viewMode]);
 
+  // Which heading is "current" for the TOC to highlight (aria-current +
+  // visual marker). In tabs mode showing the editor with no preview on
+  // screen, base it on the editor's line position instead of the (hidden,
+  // possibly stale-scrolled) preview.
+  useEffect(() => {
+    const usingEditor = viewMode === 'tabs' && activeTab === 'editor';
+    const el = usingEditor ? editorRef.current?.scrollElement() : previewRef.current?.element();
+    if (!el) return;
+
+    let rafId: number | null = null;
+    function update() {
+      rafId = null;
+      const idx = usingEditor
+        ? headingIndexForLine(editorRef.current?.currentLine() ?? 1)
+        : (previewRef.current?.currentHeadingIndex() ?? 0);
+      setCurrentHeadingIndex(idx);
+    }
+    function onScroll() {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(update);
+    }
+    update();
+    el.addEventListener('scroll', onScroll);
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [viewMode, activeTab, headings, headingIndexForLine]);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key !== '?') return;
@@ -188,6 +259,33 @@ export default function App(): JSX.Element {
     draggingRef.current = true;
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
+  }, []);
+
+  // role="separator" alone doesn't make a divider operable - it was
+  // mouse-drag only before. Bounds match startDrag's mouse-move clamp
+  // (0.15-0.85).
+  const onDividerKeyDown = useCallback((e: React.KeyboardEvent) => {
+    const step = e.shiftKey ? 0.1 : 0.02;
+    switch (e.key) {
+      case 'ArrowLeft':
+        e.preventDefault();
+        setLeftFraction((f) => Math.max(0.15, f - step));
+        break;
+      case 'ArrowRight':
+        e.preventDefault();
+        setLeftFraction((f) => Math.min(0.85, f + step));
+        break;
+      case 'Home':
+        e.preventDefault();
+        setLeftFraction(0.15);
+        break;
+      case 'End':
+        e.preventDefault();
+        setLeftFraction(0.85);
+        break;
+      default:
+        break;
+    }
   }, []);
 
   // Returns whether the buffer ended up saved (false on cancel or a failed
@@ -220,6 +318,23 @@ export default function App(): JSX.Element {
     if (choice === 'discard') return true;
     return onSave();
   }, [dirty, onSave]);
+
+  const onRestoreDraft = useCallback(() => {
+    if (!recoveryDraft) return;
+    setBuffer(recoveryDraft.content);
+    // Deliberately NOT recoveryDraft.content - the whole point is that
+    // this content was never actually saved, so it must load as dirty.
+    setSavedContent('');
+    setFilePath(recoveryDraft.filePath);
+    editorRef.current?.setContent(recoveryDraft.content);
+    editorRef.current?.focus();
+    setRecoveryDraft(null);
+  }, [recoveryDraft]);
+
+  const onDiscardDraft = useCallback(() => {
+    void window.api.clearDraft();
+    setRecoveryDraft(null);
+  }, []);
 
   // Latest reuse-relevant state, read at the moment New/Open fires so the
   // callbacks can stay stable (no re-subscribing the menu listener per keystroke).
@@ -554,6 +669,23 @@ export default function App(): JSX.Element {
         onShowShortcuts={onShowShortcuts}
         onShowSettings={onShowSettings}
       />
+      {recoveryDraft && (
+        <div className="recovery-banner" role="alert">
+          <span>
+            MDitor didn't close cleanly last time - restore your unsaved{' '}
+            {recoveryDraft.filePath ? recoveryDraft.filePath.split(/[\\/]/).pop() : 'Untitled'}{' '}
+            draft from {new Date(recoveryDraft.timestamp).toLocaleString()}?
+          </span>
+          <div className="recovery-banner-actions">
+            <button type="button" onClick={onRestoreDraft}>
+              Restore
+            </button>
+            <button type="button" onClick={onDiscardDraft}>
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
       <div className="main">
         {/* Before any folder has ever loaded there's no FileTree to show a
             "still scanning" state inside, so show a standalone placeholder -
@@ -575,7 +707,9 @@ export default function App(): JSX.Element {
             loading={folderLoading}
           />
         )}
-        {tocVisible && <Toc headings={headings} onSelect={onSelectHeading} />}
+        {tocVisible && (
+          <Toc headings={headings} onSelect={onSelectHeading} currentIndex={currentHeadingIndex} />
+        )}
         <div className="workspace-container">
           {viewMode === 'tabs' && (
             <div className="tab-strip" role="tablist">
@@ -613,8 +747,14 @@ export default function App(): JSX.Element {
             <div
               className="workspace-divider"
               onMouseDown={startDrag}
+              onKeyDown={onDividerKeyDown}
               role="separator"
               aria-orientation="vertical"
+              aria-label="Resize editor and preview panes"
+              aria-valuenow={Math.round(leftFraction * 100)}
+              aria-valuemin={15}
+              aria-valuemax={85}
+              tabIndex={0}
             />
             <div className="workspace-pane workspace-preview">
               {viewMode === 'split' && (
@@ -625,6 +765,7 @@ export default function App(): JSX.Element {
                 source={buffer}
                 ghMode={ghMode}
                 basePath={basePath}
+                onEnableGhExt={onToggleGh}
               />
             </div>
           </div>

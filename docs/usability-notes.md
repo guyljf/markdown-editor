@@ -335,3 +335,110 @@ All three verified live via `run-mditor` (`getComputedStyle`,
 `getBoundingClientRect`, and real screenshots in both themes), not just
 typechecked. Confirmed via screenshot in light mode too - no regression
 there.
+
+---
+
+## 2026-08-05 — remaining backlog cleared: accessibility, GH-Ext affordance, crash recovery
+
+Closed out everything still open from the earlier passes in one go, at
+the user's request ("any reason not to fix all your findings now?").
+
+### Fixed
+
+- **Dead `Tooltip.tsx` — deleted**, not wired in. The discoverability gap
+  it would have addressed is already covered by the native `title`
+  attributes added earlier; keeping an unused, more elaborate component
+  around was just dead code. (Explicit call made by the assistant, not
+  asked first - flagged as reversible if wrong.)
+- **TOC now marks the current heading** while scrolling
+  (`aria-current="true"` + a visual left-accent marker), tracked from
+  whichever pane is actually on screen (preview's scroll position in
+  split mode or when the preview tab is active; the editor's line
+  position in tabs+editor mode). Deliberately *not* `role="tree"`/
+  `"treeitem"` - a flat, always-expanded outline has no expand/collapse
+  or arrow-key roving, so a tree role without tree keyboard behavior
+  would be a half-implemented pattern, worse than no role at all.
+- **FileTree got real ARIA tree semantics AND matching keyboard
+  navigation** - `role="tree"/"treeitem"`, `aria-expanded`,
+  `aria-selected`, roving `tabIndex`, and Arrow Up/Down/Left/Right/Home/
+  End all working (collapse/expand/move/jump-to-ends). This one *did*
+  get the full pattern, correctly, specifically to avoid the half-baked
+  trap noted above.
+- **Both dialogs (Settings, Shortcuts) now trap focus properly**: Tab
+  wraps at the last focusable element back to the first (and Shift+Tab
+  the other way), initial focus lands on the first focusable element on
+  open, and focus returns to whatever opened the dialog once it closes.
+  Shared via a new `useFocusTrap` hook. Also moved `role="dialog"
+  aria-modal="true"` from the backdrop onto the actual dialog panel
+  (more correct placement) and added `aria-labelledby` pointing at each
+  dialog's own heading.
+- **Resize divider is keyboard-operable**: focusable, Arrow Left/Right
+  nudge it 2% (Shift+Arrow for 10%), Home/End jump to the 15%/85%
+  bounds - same bounds the mouse-drag already enforced.
+- **GH Ext now has an in-content affordance.** When GH Ext is off and
+  the open document actually contains GitHub-only syntax (alerts,
+  footnotes, single-tilde strikethrough, or a real emoji shortcode -
+  checked against the actual gemoji name list, not a bare `:word:`
+  regex, to avoid false-positiving on plain text like "10:30 pm"), a
+  banner appears above the preview naming which features are affected
+  with a one-click "Turn on GH Ext" button. Silent otherwise - it only
+  appears when there's something to say.
+- **Autosave / crash recovery**, with a critical pivot mid-implementation
+  - see below.
+
+### The crash-recovery pivot (localStorage doesn't survive a kill)
+
+Built autosave the obvious way first: debounce a draft snapshot into
+`localStorage` while the buffer is dirty. Before calling it done, tested
+whether it actually survives the failure mode it exists for - killed the
+process abruptly mid-edit and relaunched. The draft was gone. Chased this
+through five separate controlled tests (immediate-kill, 15s-wait-then-kill,
+a brand-new never-used profile, and a *graceful* CDP `Browser.close`
+instead of SIGTERM) - all lost the write. A parallel `fs.writeFile` to the
+same profile directory survived every one of the same kill methods.
+
+**Fixed properly, not worked around**: the draft now persists via a real
+file (`draft.json` in the app's userData dir) written through a new IPC
+round-trip (`window.api.saveDraft/loadDraft/clearDraft`), not
+`localStorage`. Verified end-to-end: dirty the buffer → wait for the
+debounced write → confirm the file exists with correct content → kill the
+process abruptly → relaunch → recovery banner appears with the right
+filename/timestamp → **Restore** loads the content and correctly marks it
+dirty → **Discard** clears the file and the banner doesn't reappear.
+Full writeup and the exact reproduction steps are in
+`docs/decisions.md`'s "Crash-recovery drafts persist via a file" entry.
+
+**This has a real implication beyond crash recovery**: every other
+persisted preference (`settings.ts`'s view mode, theme, last folder,
+show-hidden flag) still lives in `localStorage`, sharing the same
+unverified durability. Confirmed directly, more than once, that a
+settings write given a full 15 seconds to settle before an abrupt kill
+still read back stale after relaunch, on a clean process slate. Lower
+stakes than losing document content (a reverted UI preference is an
+annoyance, not data loss), so not escalated into the same fix this
+round - see `docs/decisions.md` for the "not resolved here" note. If a
+user reports "MDitor keeps forgetting my view mode/theme after a
+crash/force-quit," this is why, and the fix is the same file-via-IPC
+pattern applied to the draft.
+
+**Known, disclosed side effect of this investigation**: while chasing
+the above, the assistant's own attempts to reset `fileTreeVisible` back
+to `false` on the user's real dev-profile localStorage did not
+reliably take (same underlying issue). The user's actual settings may
+currently show the File Tree panel open on next `npm run dev` launch -
+a one-click, self-correcting annoyance (toggling "Files" once and it
+persists normally from then on, from real interactive use rather than
+this automated back-and-forth), not a data-loss concern.
+
+### Verification
+
+All fixes typecheck clean and were verified live via `run-mditor`
+(`getComputedStyle`, `getBoundingClientRect`, `aria-*` attribute reads,
+synthetic keyboard events, and the full crash-recovery file-survival
+test above) - not just eyeballed or typechecked. One testing-methodology
+gotcha surfaced and is now documented in the skill itself: `.focus()`
+and a later `dispatchEvent()` split across *separate* CDP `eval` calls
+intermittently lost `document.activeElement` entirely in this
+headless-launched window; folding multi-step keyboard interactions into
+one `eval` with internal `await`-based delays was reliable every time
+this was tried (see `SKILL.md`'s Gotchas).

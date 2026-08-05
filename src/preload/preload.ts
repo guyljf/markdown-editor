@@ -8,6 +8,7 @@ import {
   SaveResult,
   ExportPdfArgs,
   DiscardChoice,
+  Draft,
 } from '../shared/types';
 
 type MenuAction =
@@ -59,6 +60,9 @@ const api = {
     ipcRenderer.invoke(IpcChannels.WindowOpen),
   confirmDiscard: (): Promise<DiscardChoice> =>
     ipcRenderer.invoke(IpcChannels.ConfirmDiscard),
+  saveDraft: (draft: Draft): Promise<void> => ipcRenderer.invoke(IpcChannels.DraftSave, draft),
+  loadDraft: (): Promise<Draft | null> => ipcRenderer.invoke(IpcChannels.DraftLoad),
+  clearDraft: (): Promise<void> => ipcRenderer.invoke(IpcChannels.DraftClear),
   setDirty: (dirty: boolean): void => {
     ipcRenderer.send(IpcChannels.DirtySet, dirty);
   },

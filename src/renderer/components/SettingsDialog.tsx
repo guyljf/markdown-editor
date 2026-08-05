@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Settings } from '../settings';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface Props {
   open: boolean;
@@ -38,6 +39,9 @@ function RadioGroup<T extends string>(props: {
 }
 
 export default function SettingsDialog({ open, settings, onChange, onClose }: Props): JSX.Element | null {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(open, panelRef);
+
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -57,10 +61,17 @@ export default function SettingsDialog({ open, settings, onChange, onClose }: Pr
   };
 
   return (
-    <div className="dialog-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="dialog settings-dialog" onClick={(e) => e.stopPropagation()}>
+    <div className="dialog-backdrop" onClick={onClose}>
+      <div
+        ref={panelRef}
+        className="dialog settings-dialog"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-dialog-title"
+      >
         <header className="dialog-header">
-          <h2>Settings</h2>
+          <h2 id="settings-dialog-title">Settings</h2>
           <button type="button" className="dialog-close" onClick={onClose} aria-label="Close">
             ×
           </button>

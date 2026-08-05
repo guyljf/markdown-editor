@@ -142,3 +142,64 @@ unchanged.
 under-testing an assumption), not a design tradeoff.
 
 **Status:** active
+
+---
+
+## 2026-08-05 — Crash-recovery drafts persist via a file (IPC), not `localStorage`
+
+**Context:** Implementing autosave/crash-recovery (the last item from the
+usability backlog), the natural first choice was `localStorage` - it's
+what every other piece of app state already uses (`settings.ts`). Built
+it that way, then tried to verify it actually survives the exact failure
+mode it exists for: an abrupt process kill. It didn't. Confirmed via five
+separate methods: (1) a bare `localStorage.setItem()` + immediate `quit`
+lost the write; (2) waiting up to 15s before killing didn't help; (3) a
+brand-new, never-before-used `--user-data-dir` profile showed the same
+loss, ruling out "corrupted profile from repeated testing"; (4) killing
+via CDP's `Browser.close` (a graceful shutdown request, not a raw
+SIGTERM) showed the same loss; (5) meanwhile a plain `fs.writeFile` to
+the same `--user-data-dir` reliably survived every kill method tried.
+Raw `strings` search on the LevelDB log file did show the written value
+physically present on disk in some cases even when a fresh session's
+`localStorage.getItem()` read back `null` - so this isn't simple data
+loss, it's Chromium's DOM Storage read/commit path not reliably
+surfacing recent writes across a process restart in this environment.
+
+**Decision:** The crash-recovery draft (`{filePath, content, timestamp}`)
+is persisted via three new IPC calls
+(`window.api.saveDraft/loadDraft/clearDraft`) backed by a plain JSON file
+at `app.getPath('userData')/draft.json`, written with `fs.writeFile` in
+the main process (`ipc.ts`). Once that promise resolves, the data has
+been handed to the OS via a real `write()` syscall, which survives the
+process dying afterward - unlike `localStorage`'s in-process commit
+queue. `Draft`'s type and the three new `IpcChannels` entries
+(`DraftSave`/`DraftLoad`/`DraftClear`) live in `shared/types.ts` since
+they now cross the IPC boundary; the old `localStorage`-based
+`loadDraft`/`saveDraft`/`clearDraft`/`Draft` that briefly lived in
+`settings.ts` were removed entirely, not left as a fallback.
+
+**Open question this raises, not resolved here:** every *other* piece of
+app state (`settings.ts`'s `Settings`, last-opened folder, show-hidden
+flag) still uses `localStorage`, and by the same evidence may not
+reliably survive an abrupt kill either - confirmed directly: a
+`fileTreeVisible` toggle written and given 15s to settle before a kill
+still read back stale after relaunch, on a genuinely clean process
+slate, multiple times. Those are lower-stakes than losing unsaved
+document content (a UI preference reverting is an annoyance, not data
+loss), so this wasn't escalated into the same file-based fix during this
+pass - flagging it here so a future session doesn't have to
+re-discover it. If it matters enough later, the fix is the same
+pattern: move `settings.ts`'s persistence behind IPC to a file.
+
+**Alternatives considered:**
+- Keep `localStorage`, just document the limitation - rejected, the
+  entire point of a crash-recovery feature is surviving a crash; a
+  crash-recovery feature that doesn't survive the crash doesn't do
+  anything a normal "did you forget to save" nag couldn't already do.
+- Investigate *why* Chromium's DOM Storage isn't committing reliably in
+  this specific environment and fix that instead - considered, but
+  underlying Chromium storage-service internals aren't something this
+  app can control or patch around; a file via IPC sidesteps the question
+  entirely and is the more robust choice for this kind of data anyway.
+
+**Status:** active

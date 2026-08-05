@@ -11,6 +11,7 @@ import {
   SaveResult,
   ExportPdfArgs,
   DiscardChoice,
+  Draft,
 } from '../shared/types';
 
 const MARKDOWN_FILTER = {
@@ -311,4 +312,42 @@ export function registerIpcHandlers(): void {
       }
     },
   );
+
+  // Crash-recovery draft. Deliberately a plain file, not localStorage:
+  // confirmed via testing that an abrupt process kill (a crash, or a
+  // force-quit - exactly the scenario this exists for) does not reliably
+  // flush Chromium's DOM Storage backend to disk, no matter how much time
+  // elapses beforehand. Once fs.writeFile's promise resolves, the data has
+  // been handed to the OS via a real write() syscall and survives the
+  // process dying afterward - localStorage's in-process commit queue does
+  // not carry the same guarantee.
+  const draftPath = join(app.getPath('userData'), 'draft.json');
+
+  ipcMain.handle(IpcChannels.DraftSave, async (_event, draft: Draft): Promise<void> => {
+    try {
+      await fs.writeFile(draftPath, JSON.stringify(draft), 'utf8');
+    } catch {
+      // best-effort - crash recovery failing silently is still strictly
+      // better than crashing the app over a failed recovery snapshot
+    }
+  });
+
+  ipcMain.handle(IpcChannels.DraftLoad, async (): Promise<Draft | null> => {
+    try {
+      const raw = await fs.readFile(draftPath, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<Draft>;
+      if (typeof parsed.content !== 'string' || typeof parsed.timestamp !== 'number') return null;
+      return { filePath: parsed.filePath ?? null, content: parsed.content, timestamp: parsed.timestamp };
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle(IpcChannels.DraftClear, async (): Promise<void> => {
+    try {
+      await fs.unlink(draftPath);
+    } catch {
+      // already gone - fine
+    }
+  });
 }

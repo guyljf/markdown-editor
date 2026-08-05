@@ -11,6 +11,7 @@ export interface EditorHandle {
   getContent(): string;
   format(action: 'bold' | 'italic' | 'underline' | 'strike'): void;
   scrollToLine(line: number): void;
+  currentLine(): number;
   lineInfoAtCoords(x: number, y: number): { line: number; text: string };
   revealSource(opts: {
     snippet: string;
@@ -104,6 +105,12 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
         effects: EditorView.scrollIntoView(target.from, { y: 'start' }),
       });
       view.focus();
+    },
+    currentLine() {
+      const view = viewRef.current;
+      if (!view) return 1;
+      const head = view.state.selection.main.head;
+      return view.state.doc.lineAt(head).number;
     },
     lineInfoAtCoords(x: number, y: number) {
       const view = viewRef.current;

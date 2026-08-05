@@ -122,3 +122,10 @@ export function saveShowHiddenFiles(show: boolean): void {
     // ignore storage failures
   }
 }
+
+// Crash-recovery draft persistence (Draft type, load/save/clear) lives at
+// window.api.{loadDraft,saveDraft,clearDraft} - a real file via IPC, not
+// localStorage. Confirmed via testing that localStorage's in-process
+// commit queue does not reliably survive an abrupt process kill (a
+// crash, or a force-quit) no matter how much time elapses beforehand -
+// exactly the scenario crash recovery exists for, so it can't live here.

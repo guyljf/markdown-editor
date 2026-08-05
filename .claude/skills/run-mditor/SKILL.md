@@ -146,6 +146,22 @@ into). Ctrl-C to quit.
   (`localStorage` read-modify-write + `reload`) instead of toggling blind,
   and confirm with `getComputedStyle`/`className` - not just a screenshot
   read at a glance.
+- **`.focus()` + `dispatchEvent()` across *separate* `eval` calls is
+  unreliable in this headless-launched window - fold multi-step keyboard
+  interactions into ONE `eval`.** Splitting `el.focus()` into one command
+  and a later `dispatchEvent(new KeyboardEvent(...))` into another
+  (even with `eval sleep` commands between them) intermittently lost
+  `document.activeElement` entirely between calls - `document.body`
+  became the active element, unrelated DOM state looked like it had
+  reset. Same sequence folded into a single `eval` with internal
+  `await new Promise(r => setTimeout(r, ms))` delays between steps
+  was reliable every time. Chased what looked like a real keyboard-nav
+  bug through several rounds before landing on this - not a bug, a
+  round-trip artifact (this window never gets real OS-level foreground
+  focus, launched as it is). Also: this driver's commands are read
+  **one per line** - a multi-line JS body in a heredoc gets split into
+  several bogus commands. Write the whole `eval` expression on one line
+  (semicolons instead of newlines).
 - **The CDP page target exists before React has mounted anything.**
   Electron has no "page finished rendering" signal over CDP - connecting
   right after the endpoint comes up can see a body with 0-100 chars
