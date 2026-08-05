@@ -189,6 +189,37 @@ export default function App(): JSX.Element {
     document.body.style.userSelect = 'none';
   }, []);
 
+  // Returns whether the buffer ended up saved (false on cancel or a failed
+  // write - ipc.ts already shows a native error dialog in that case).
+  const onSave = useCallback(async (): Promise<boolean> => {
+    const content = editorRef.current?.getContent() ?? buffer;
+    if (!filePath) {
+      const result = await window.api.saveFileAs({ content });
+      if (!result) return false;
+      setFilePath(result.path);
+      setSavedContent(content);
+      return true;
+    }
+    const result = await window.api.saveFile({ path: filePath, content });
+    if (!result) return false;
+    setSavedContent(content);
+    return true;
+  }, [buffer, filePath]);
+
+  // Single entry point for "about to blow away unsaved work": opening a
+  // different file from the tree funnels through this instead of rolling its
+  // own confirm. Mirrors the native Save/Don't Save/Cancel dialog used on
+  // window close, rather than a bare OK/Cancel confirm() with no way to save
+  // first. New/Open below don't need it - they open a new window instead of
+  // ever discarding unsaved work in this one.
+  const confirmDiscardIfDirty = useCallback(async (): Promise<boolean> => {
+    if (!dirty) return true;
+    const choice = await window.api.confirmDiscard();
+    if (choice === 'cancel') return false;
+    if (choice === 'discard') return true;
+    return onSave();
+  }, [dirty, onSave]);
+
   // Latest reuse-relevant state, read at the moment New/Open fires so the
   // callbacks can stay stable (no re-subscribing the menu listener per keystroke).
   const reuseInfoRef = useRef({ buffer, savedContent, filePath });
@@ -230,6 +261,7 @@ export default function App(): JSX.Element {
     await window.api.openInNewWindow();
   }, [canReuseCurrentWindow]);
 
+
   const onOpenFolder = useCallback(async () => {
     const result = await window.api.openFolder(showHidden);
     if (!result) return;
@@ -250,7 +282,7 @@ export default function App(): JSX.Element {
   const openPath = useCallback(
     async (path: string) => {
       if (path === filePath) return;
-      if (dirty && !window.confirm('Discard unsaved changes?')) return;
+      if (!(await confirmDiscardIfDirty())) return;
       const result = await window.api.readFile(path);
       if (!result) return;
       setBuffer(result.content);
@@ -259,21 +291,8 @@ export default function App(): JSX.Element {
       editorRef.current?.setContent(result.content);
       editorRef.current?.focus();
     },
-    [dirty, filePath],
+    [filePath, confirmDiscardIfDirty],
   );
-
-  const onSave = useCallback(async () => {
-    const content = editorRef.current?.getContent() ?? buffer;
-    if (!filePath) {
-      const result = await window.api.saveFileAs({ content });
-      if (!result) return;
-      setFilePath(result.path);
-      setSavedContent(content);
-      return;
-    }
-    await window.api.saveFile({ path: filePath, content });
-    setSavedContent(content);
-  }, [buffer, filePath]);
 
   const onSaveAs = useCallback(async () => {
     const content = editorRef.current?.getContent() ?? buffer;
@@ -285,18 +304,8 @@ export default function App(): JSX.Element {
   }, [buffer, filePath]);
 
   const onSaveAndQuit = useCallback(async () => {
-    const content = editorRef.current?.getContent() ?? buffer;
-    if (!filePath) {
-      const result = await window.api.saveFileAs({ content });
-      if (!result) return;
-      setFilePath(result.path);
-      setSavedContent(content);
-    } else {
-      await window.api.saveFile({ path: filePath, content });
-      setSavedContent(content);
-    }
-    window.api.confirmQuit();
-  }, [buffer, filePath]);
+    if (await onSave()) window.api.confirmQuit();
+  }, [onSave]);
 
   const onExportPdf = useCallback(async () => {
     const previewHtml = previewRef.current?.getHTML() ?? '';

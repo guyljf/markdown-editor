@@ -13,7 +13,10 @@ export const IpcChannels = {
   QuitConfirm: 'quit:confirm',
   WindowNew: 'window:new',
   WindowOpen: 'window:open',
+  ConfirmDiscard: 'dialog:confirmDiscard',
 } as const;
+
+export type DiscardChoice = 'save' | 'discard' | 'cancel';
 
 export interface FileResult {
   path: string;

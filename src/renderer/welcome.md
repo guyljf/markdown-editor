@@ -59,7 +59,7 @@ function greet(name: string): string {
 ## Find your way around
 
 - **Keyboard shortcuts:** **Help → Keyboard Shortcuts** (or click the **?** in the toolbar)
-- **Find / Replace:** `Cmd/Ctrl+F` and `Cmd/Ctrl+Alt+F` inside the editor
+- **Find / Replace:** `Cmd/Ctrl+F` to open it, `F3` / `Shift+F3` for next/previous match
 - **Reload the window:** `Cmd/Ctrl+R` (also under View → Reload)
 
 [^1]: Footnotes appear at the bottom of the rendered output when `GH Ext` is on.

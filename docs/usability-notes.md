@@ -76,3 +76,41 @@ This pass was 100% code-reading, no live user testing. Still open: actually
 watching someone unfamiliar with the app use it (cold start, no README), which
 would likely surface different problems than a code audit can (e.g. whether the
 toolbar icon set is guessable, whether split-vs-tabs is an obvious choice).
+
+---
+
+## 2026-08-05 — follow-up: findings 1-5 fixed
+
+Acted on the five top findings from the same-day pass above (see
+`docs/decisions.md` for the one non-obvious call made along the way).
+
+- **Finding 1 (silent save/open/read failures) — fixed.** `ipc.ts`'s
+  `FileOpen`/`FileRead`/`FileSave`/`FileSaveAs` handlers now catch write/read
+  errors and show a native `dialog.showErrorBox` with the underlying message,
+  returning `null` instead of leaving the renderer to fail silently. `App.tsx`'s
+  `onSave` now returns whether the save actually succeeded.
+- **Finding 2 (broken "Show Welcome on Launch" menu item) — fixed by removal**,
+  not by wiring it up. See `docs/decisions.md`.
+- **Finding 3 (wrong Find/Replace shortcut in `welcome.md`) — fixed.** Now
+  reads `Cmd/Ctrl+F` to open, `F3`/`Shift+F3` for next/previous, matching
+  `ShortcutsDialog.tsx`.
+- **Finding 4 (inconsistent unsaved-changes UX) — fixed.** New/Open/tree-nav
+  all now go through one `confirmDiscardIfDirty()` helper in `App.tsx` that
+  calls a new `dialog:confirmDiscard` IPC handler — the same native
+  Save/Don't Save/Cancel dialog used on window close, with "Save" actually
+  invoking `onSave()` first. Replaces the three separate bare
+  `window.confirm('Discard unsaved changes?')` call sites.
+- **Finding 5 (dead `Tooltip` + inconsistent toolbar titles) — partially
+  fixed.** Added `title` attributes to every toolbar button that was missing
+  one (New/Open/Open Folder/Save/Save As/TOC/GH Ext/Split-Tabs), each stating
+  its shortcut. The built-but-unused `components/Tooltip.tsx` itself was left
+  alone — deciding whether to wire it in (richer hover UI) or delete it
+  (dead code) needs a call on whether native `title` tooltips are good enough
+  long-term; deferred, not forgotten.
+
+### Still open from the original list
+
+Not touched this round: FileTree/Toc ARIA semantics, dialog focus trapping,
+keyboard-operable resize divider, simultaneous fixed-width side panels, `GH
+Ext` having no in-content affordance, no autosave/crash recovery. And the
+live-user-testing pass is still outstanding (see previous entry).

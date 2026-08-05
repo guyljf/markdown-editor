@@ -77,11 +77,23 @@ export default function Toolbar(props: Props): JSX.Element {
   return (
     <header className="toolbar">
       <div className="toolbar-left">
-        <button type="button" onClick={onNew}>New</button>
-        <button type="button" onClick={onOpen}>Open</button>
-        <button type="button" onClick={onOpenFolder}>Open Folder</button>
-        <button type="button" onClick={onSave}>Save</button>
-        <button type="button" onClick={onSaveAs}>Save As</button>
+        <button type="button" onClick={onNew} title="New (Cmd/Ctrl+N)">New</button>
+        <button type="button" onClick={onOpen} title="Open (Cmd/Ctrl+O)">Open</button>
+        <button
+          type="button"
+          onClick={onOpenFolder}
+          title="Open Folder (Cmd/Ctrl+Shift+O)"
+        >
+          Open Folder
+        </button>
+        <button type="button" onClick={onSave} title="Save (Cmd/Ctrl+S)">Save</button>
+        <button
+          type="button"
+          onClick={onSaveAs}
+          title="Save As (Cmd/Ctrl+Shift+S)"
+        >
+          Save As
+        </button>
       </div>
       <div className="toolbar-center">
         <span className="filename">
@@ -122,7 +134,7 @@ export default function Toolbar(props: Props): JSX.Element {
           type="button"
           className={tocVisible ? 'active' : ''}
           onClick={onToggleToc}
-          title="Toggle Table of Contents (TOC)"
+          title="Toggle Table of Contents (Cmd/Ctrl+Shift+T)"
         >
           TOC
         </button>
@@ -130,12 +142,13 @@ export default function Toolbar(props: Props): JSX.Element {
           type="button"
           className={ghMode ? 'active' : ''}
           onClick={onToggleGh}
+          title="Toggle GitHub Extensions (Cmd/Ctrl+Shift+G)"
           aria-label="Toggle GitHub extensions"
         >
           <GitHubMark />
           GH Ext
         </button>
-        <div className="view-toggle">
+        <div className="view-toggle" title="Toggle Split / Tabs (Cmd/Ctrl+\)">
           <button
             type="button"
             className={viewMode === 'split' ? 'active' : ''}

@@ -7,6 +7,7 @@ import {
   SaveAsArgs,
   SaveResult,
   ExportPdfArgs,
+  DiscardChoice,
 } from '../shared/types';
 
 type MenuAction =
@@ -26,7 +27,6 @@ type MenuAction =
   | 'find'
   | 'showShortcuts'
   | 'showSettings'
-  | 'toggleWelcomeOnLaunch'
   | 'takeMeThere'
   | 'formatStrike'
   | 'exportPdf';
@@ -46,7 +46,7 @@ const api = {
     ipcRenderer.on(IpcChannels.FolderChanged, listener);
     return () => ipcRenderer.off(IpcChannels.FolderChanged, listener);
   },
-  saveFile: (args: SaveArgs): Promise<SaveResult> =>
+  saveFile: (args: SaveArgs): Promise<SaveResult | null> =>
     ipcRenderer.invoke(IpcChannels.FileSave, args),
   saveFileAs: (args: SaveAsArgs): Promise<SaveResult | null> =>
     ipcRenderer.invoke(IpcChannels.FileSaveAs, args),
@@ -57,6 +57,8 @@ const api = {
   },
   openInNewWindow: (): Promise<void> =>
     ipcRenderer.invoke(IpcChannels.WindowOpen),
+  confirmDiscard: (): Promise<DiscardChoice> =>
+    ipcRenderer.invoke(IpcChannels.ConfirmDiscard),
   setDirty: (dirty: boolean): void => {
     ipcRenderer.send(IpcChannels.DirtySet, dirty);
   },
