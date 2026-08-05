@@ -72,6 +72,17 @@ into). Ctrl-C to quit.
 
 ## Gotchas
 
+- **`quit` kills a process group, not just the direct child - this
+  matters.** `node_modules/.bin/vite` and `.bin/electron` are themselves
+  wrapper scripts that spawn the real binary as a child *of that child*.
+  An earlier version of this driver called `.kill()` on the direct
+  handle only, printed "stopped.", and left the actual Electron.app
+  process running as an orphan - confirmed via `ps aux` after a
+  "clean" quit. Fixed by spawning both with `detached: true` and killing
+  the whole group via `process.kill(-pid, 'SIGTERM')`. If you ever
+  modify `launch`/`quit`, re-verify with `ps aux | grep -E
+  "vite|dist-main/main/main.js"` after a `quit` - a silent "stopped."
+  is not proof nothing is still running.
 - **No screen access in this sandbox.** The shell driving this has
   neither the macOS Accessibility permission (so `osascript`
   System-Events UI scripting fails: `"osascript is not allowed

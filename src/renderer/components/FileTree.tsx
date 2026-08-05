@@ -7,6 +7,10 @@ interface Props {
   onSelect: (path: string) => void;
   showHidden: boolean;
   onToggleShowHidden: () => void;
+  // True while a rescan is in flight (e.g. toggling "show hidden"). The
+  // previous tree stays visible underneath - this is a small "still
+  // working" cue, not a replacement for it.
+  loading?: boolean;
 }
 
 function rootName(root: string): string {
@@ -92,6 +96,7 @@ export default function FileTree({
   onSelect,
   showHidden,
   onToggleShowHidden,
+  loading,
 }: Props): JSX.Element {
   return (
     <aside className="filetree">
@@ -108,6 +113,7 @@ export default function FileTree({
           Hidden
         </button>
       </div>
+      {loading && <div className="filetree-refreshing">Refreshing…</div>}
       {folder.tree.length === 0 ? (
         <div className="filetree-empty-msg">No markdown files found.</div>
       ) : (

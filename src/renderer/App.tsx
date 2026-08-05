@@ -54,6 +54,7 @@ export default function App(): JSX.Element {
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>(INITIAL_SETTINGS.activeTab);
   const [tocVisible, setTocVisible] = useState(INITIAL_SETTINGS.tocVisible);
   const [folder, setFolder] = useState<FolderResult | null>(null);
+  const [folderLoading, setFolderLoading] = useState(false);
   const [fileTreeVisible, setFileTreeVisible] = useState(INITIAL_SETTINGS.fileTreeVisible);
   const [showHidden, setShowHidden] = useState(loadShowHiddenFiles);
   const [ghMode, setGhMode] = useState(INITIAL_SETTINGS.ghOnByDefault);
@@ -263,10 +264,15 @@ export default function App(): JSX.Element {
 
 
   const onOpenFolder = useCallback(async () => {
-    const result = await window.api.openFolder(showHidden);
-    if (!result) return;
-    setFolder(result);
-    saveLastFolder(result.root);
+    setFolderLoading(true);
+    try {
+      const result = await window.api.openFolder(showHidden);
+      if (!result) return;
+      setFolder(result);
+      saveLastFolder(result.root);
+    } finally {
+      setFolderLoading(false);
+    }
   }, [showHidden]);
 
   const onToggleFileTree = useCallback(() => setFileTreeVisible((v) => !v), []);
@@ -488,10 +494,14 @@ export default function App(): JSX.Element {
   useEffect(() => {
     const last = loadLastFolder();
     if (!last) return;
-    void window.api.reopenFolder(last, loadShowHiddenFiles()).then((result) => {
-      if (result) setFolder(result);
-      else saveLastFolder(null);
-    });
+    setFolderLoading(true);
+    void window.api
+      .reopenFolder(last, loadShowHiddenFiles())
+      .then((result) => {
+        if (result) setFolder(result);
+        else saveLastFolder(null);
+      })
+      .finally(() => setFolderLoading(false));
   }, []);
 
   const folderRootRef = useRef<string | null>(null);
@@ -502,9 +512,13 @@ export default function App(): JSX.Element {
   useEffect(() => {
     const root = folderRootRef.current;
     if (!root) return;
-    void window.api.reopenFolder(root, showHidden).then((result) => {
-      if (result) setFolder(result);
-    });
+    setFolderLoading(true);
+    void window.api
+      .reopenFolder(root, showHidden)
+      .then((result) => {
+        if (result) setFolder(result);
+      })
+      .finally(() => setFolderLoading(false));
   }, [showHidden]);
 
   useEffect(() => {
@@ -541,6 +555,16 @@ export default function App(): JSX.Element {
         onShowSettings={onShowSettings}
       />
       <div className="main">
+        {/* Before any folder has ever loaded there's no FileTree to show a
+            "still scanning" state inside, so show a standalone placeholder -
+            this is the only case where the user would otherwise see nothing
+            happen between picking a folder (or launch, for the last-opened
+            one) and the tree appearing. */}
+        {folderLoading && !folder && (
+          <aside className="filetree">
+            <div className="filetree-empty-msg">Opening folder…</div>
+          </aside>
+        )}
         {folder && fileTreeVisible && (
           <FileTree
             folder={folder}
@@ -548,6 +572,7 @@ export default function App(): JSX.Element {
             onSelect={(p) => void openPath(p)}
             showHidden={showHidden}
             onToggleShowHidden={onToggleShowHidden}
+            loading={folderLoading}
           />
         )}
         {tocVisible && <Toc headings={headings} onSelect={onSelectHeading} />}

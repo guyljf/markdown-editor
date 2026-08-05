@@ -128,9 +128,16 @@ const COMMANDS = {
     await run('npm', ['run', 'build:preload']);
 
     log('starting vite dev server...');
+    // detached: true so each gets its own process group - `.bin/vite` and
+    // `.bin/electron` are themselves wrapper scripts that spawn the real
+    // binary as a CHILD of the child. Killing just the direct handle
+    // leaves that grandchild (the actual Electron.app process!) running as
+    // an orphan - confirmed by `ps aux` after a naive `.kill()`. `quit`
+    // below kills the whole group via the negative PID instead.
     viteProc = spawn(path.join(APP_DIR, 'node_modules/.bin/vite'), [], {
       cwd: APP_DIR,
       stdio: 'ignore',
+      detached: true,
     });
     if (!(await waitForHttp(`http://localhost:${VITE_PORT}/`))) {
       throw new Error('vite dev server never came up on :5173');
@@ -141,7 +148,12 @@ const COMMANDS = {
     electronProc = spawn(
       path.join(APP_DIR, 'node_modules/.bin/electron'),
       [`--remote-debugging-port=${CDP_PORT}`, 'dist-main/main/main.js'],
-      { cwd: APP_DIR, stdio: 'ignore', env: { ...process.env, NODE_ENV: 'development' } },
+      {
+        cwd: APP_DIR,
+        stdio: 'ignore',
+        detached: true,
+        env: { ...process.env, NODE_ENV: 'development' },
+      },
     );
     if (!(await waitForHttp(`http://localhost:${CDP_PORT}/json/list`))) {
       throw new Error('electron CDP endpoint never came up');
@@ -244,14 +256,23 @@ const COMMANDS = {
       // already closed
     }
     ws = null;
-    if (electronProc) {
-      electronProc.kill();
-      electronProc = null;
+    // Kill the whole process group (negative PID), not just the direct
+    // child - see the `detached: true` comment in `launch`. Falls back to
+    // a plain .kill() if the group signal fails for some reason.
+    for (const proc of [electronProc, viteProc]) {
+      if (!proc) continue;
+      try {
+        process.kill(-proc.pid, 'SIGTERM');
+      } catch {
+        try {
+          proc.kill();
+        } catch {
+          // already dead
+        }
+      }
     }
-    if (viteProc) {
-      viteProc.kill();
-      viteProc = null;
-    }
+    electronProc = null;
+    viteProc = null;
     log('stopped.');
   },
 

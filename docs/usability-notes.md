@@ -181,3 +181,39 @@ original captured values (`showWelcomeOnLaunch: false`, `defaultView:
 "tabs"`, `activeTab: "preview"`, `tocVisible: true`, `fileTreeVisible:
 false`) before finishing. `lastFolder` (a real project of the user's) was
 only ever read, never modified.
+
+---
+
+## 2026-08-05 — follow-up: loading-indicator finding fixed
+
+Fixed the "no loading indicator while a folder is being scanned" finding
+from the pass above.
+
+- Added `folderLoading` state in `App.tsx`, set around all three places
+  that call `window.api.openFolder`/`reopenFolder` (explicit "Open
+  Folder…", auto-reopening the last folder on launch, and the rescan
+  triggered by toggling "show hidden files").
+- Before any folder has ever loaded (`folder === null`), a standalone
+  `Opening folder…` placeholder renders in the sidebar slot - the only
+  case where nothing else exists yet to host a loading cue.
+- Once a folder exists, rescans (e.g. the hidden-files toggle) show a
+  small "Refreshing…" line inside the existing `FileTree` instead of
+  hiding the current (still-valid) tree - avoids a jarring content flash
+  for what's usually a near-instant rescan.
+- Live-verified via the `run-mditor` driver: polling
+  `.filetree-refreshing` at 3ms intervals right after toggling "show
+  hidden files" caught it present for ~3 ticks (~9ms) then correctly
+  gone, with the tree still showing the right item count (29) afterward.
+  For a small/medium folder this window is genuinely brief - the fix
+  matters most for large directories, which weren't specifically tested.
+
+### A driver bug this surfaced (fixed in the skill, not the app)
+
+Verifying this exposed a real bug in `run-mditor`'s own `quit` command:
+`.bin/vite` and `.bin/electron` are themselves wrapper scripts that spawn
+the real binary as a *child of the child* - killing just the direct
+process handle left the actual Electron.app process running as an
+orphan (confirmed via `ps aux` after a "clean" quit). Fixed by spawning
+both with `detached: true` and killing the whole process group via the
+negative PID. Re-verified clean after the fix - see the skill's own
+Gotchas/history for detail; not an MDitor bug, a driver-tooling one.
