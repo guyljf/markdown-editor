@@ -13,7 +13,13 @@ export const IpcChannels = {
   QuitConfirm: 'quit:confirm',
   WindowNew: 'window:new',
   WindowOpen: 'window:open',
+  ConfirmDiscard: 'dialog:confirmDiscard',
+  DraftSave: 'draft:save',
+  DraftLoad: 'draft:load',
+  DraftClear: 'draft:clear',
 } as const;
+
+export type DiscardChoice = 'save' | 'discard' | 'cancel';
 
 export interface FileResult {
   path: string;
@@ -50,4 +56,10 @@ export interface ExportPdfArgs {
   /** A fully self-contained HTML document (styles inlined) to render as the PDF. */
   html: string;
   suggestedName?: string;
+}
+
+export interface Draft {
+  filePath: string | null;
+  content: string;
+  timestamp: number;
 }

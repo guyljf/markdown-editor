@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface Props {
   open: boolean;
@@ -87,6 +88,9 @@ function KeyChips({ keys }: { keys: string }): JSX.Element {
 }
 
 export default function ShortcutsDialog({ open, onClose }: Props): JSX.Element | null {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(open, panelRef);
+
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -102,10 +106,17 @@ export default function ShortcutsDialog({ open, onClose }: Props): JSX.Element |
   if (!open) return null;
 
   return (
-    <div className="dialog-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="dialog shortcuts-dialog" onClick={(e) => e.stopPropagation()}>
+    <div className="dialog-backdrop" onClick={onClose}>
+      <div
+        ref={panelRef}
+        className="dialog shortcuts-dialog"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="shortcuts-dialog-title"
+      >
         <header className="dialog-header">
-          <h2>Keyboard Shortcuts</h2>
+          <h2 id="shortcuts-dialog-title">Keyboard Shortcuts</h2>
           <button type="button" className="dialog-close" onClick={onClose} aria-label="Close">
             ×
           </button>

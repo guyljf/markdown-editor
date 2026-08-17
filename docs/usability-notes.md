@@ -1,0 +1,444 @@
+# Usability notes
+
+Running log of usability findings, one dated entry per pass. Append new entries;
+don't edit or delete old ones (strike through if superseded, with a note on what
+changed it). Pair with `docs/decisions.md` for what we actually decided to do
+about a finding.
+
+---
+
+## 2026-08-05 — initial code-grounded pass
+
+First usability review of MDitor, done by reading the renderer source directly
+(no live user testing yet — see "Not yet done" below). Scope: `App.tsx`,
+`Toolbar.tsx`, `FileTree.tsx`, `SettingsDialog.tsx`, `ShortcutsDialog.tsx`,
+`Tooltip.tsx`, `Toc.tsx`, `Editor.tsx`, `Preview.tsx`, `app.css`, `menu.ts`.
+
+### Findings
+
+1. **Silent save/open/read failures.** No try/catch around `fs.writeFile` /
+   `fs.readFile` in `ipc.ts` (`FileSave` ~L173-179, `FileOpen` ~L122-133); no
+   error surfacing in `App.tsx`'s `onSave`/`onOpen`/`openPath`. A failed save
+   gives the user zero feedback — the dirty dot just stays lit. Highest-impact
+   gap found: this is a data-loss risk, not polish.
+2. **Broken menu item.** `menu.ts` (~L134-137) has a View-menu "Show Welcome on
+   Launch" item sending `toggleWelcomeOnLaunch`; `App.tsx`'s `onMenuAction`
+   switch has no case for it — silent no-op. Also not rendered as a checkbox,
+   so it can't reflect current state even if wired. Duplicate control exists
+   (and works) in `SettingsDialog.tsx` (~L163-170).
+3. **Onboarding doc teaches a shortcut that doesn't exist.** `welcome.md`
+   (~L61) tells new users Find/Replace is `Cmd/Ctrl+Alt+F`; CodeMirror's actual
+   `searchKeymap` has no such binding. Real shortcuts are `F3`/`Shift+F3`
+   (correctly documented in `ShortcutsDialog.tsx` ~L41-43). First-run content
+   actively misleads.
+4. **Inconsistent unsaved-changes UX.** Closing the window/app uses a native
+   3-option dialog (Save / Don't Save / Cancel — `main.ts` ~L83-111). But
+   New / Open / opening a different file from the tree uses a bare
+   `window.confirm('Discard unsaved changes?')` (`App.tsx` ~L189, 198, 228) —
+   only OK/Cancel, no "save first" option, no styling consistency with the
+   rest of the app's dialogs.
+5. **Dead `Tooltip` component + inconsistent toolbar titles.**
+   `components/Tooltip.tsx` is fully built (styled in `app.css` ~L84-132) but
+   never imported anywhere. Toolbar instead relies on plain `title` attrs,
+   inconsistently: `Files` and the `?`/gear icons have them, `New`/`Open`/
+   `Open Folder`/`Save`/`Save As`/`TOC`/`GH Ext`/`Split`/`Tabs` don't
+   (`Toolbar.tsx` ~L80-153). Shortcut hints aren't surfaced where they'd help
+   most.
+
+### Other observations (lower priority, not yet triaged into decisions.md)
+
+- FileTree has no tree ARIA semantics (`role="tree"/treeitem"`,
+  `aria-expanded`) — operable but not identifiable to assistive tech.
+  Everything defaults expanded (`FileTree.tsx` ~L27), so keyboard Tab order
+  through a large repo is long.
+- Toc never marks the "current" heading while scrolling (no `aria-current`).
+- Dialogs (`SettingsDialog.tsx`, `ShortcutsDialog.tsx`) have no focus trap /
+  initial focus — Tab can escape the modal into the app behind it.
+- Resize divider (`App.tsx` ~L522-527) has `role="separator"` but isn't
+  keyboard-operable (no `tabIndex`, no arrow-key handler).
+- FileTree and Toc are both fixed-width (240px), no resize handle — only the
+  editor/preview divider is draggable. Both can be open simultaneously with no
+  visual cue they're independent stacked panels, which can surprise a user
+  toggling both from adjacent toolbar buttons.
+- `GH Ext` toggle silently changes whether alerts/footnotes/emoji shortcodes
+  render, with no in-editor/in-preview affordance when a document needs it and
+  it's off.
+- No autosave / crash-recovery draft persistence — a force-quit or crash loses
+  any unsaved buffer.
+- Genuine strengths worth preserving: `welcome.md` first-run tour (beyond the
+  one broken shortcut), native quit-confirmation flow (`main.ts`), mermaid
+  inline error rendering (`Preview.tsx` ~L133-139), dark-mode CodeMirror theming
+  (`app.css` ~L689-717), thorough mac/Windows-aware `ShortcutsDialog.tsx`.
+
+### Not yet done
+
+This pass was 100% code-reading, no live user testing. Still open: actually
+watching someone unfamiliar with the app use it (cold start, no README), which
+would likely surface different problems than a code audit can (e.g. whether the
+toolbar icon set is guessable, whether split-vs-tabs is an obvious choice).
+
+---
+
+## 2026-08-05 — follow-up: findings 1-5 fixed
+
+Acted on the five top findings from the same-day pass above (see
+`docs/decisions.md` for the one non-obvious call made along the way).
+
+- **Finding 1 (silent save/open/read failures) — fixed.** `ipc.ts`'s
+  `FileOpen`/`FileRead`/`FileSave`/`FileSaveAs` handlers now catch write/read
+  errors and show a native `dialog.showErrorBox` with the underlying message,
+  returning `null` instead of leaving the renderer to fail silently. `App.tsx`'s
+  `onSave` now returns whether the save actually succeeded.
+- **Finding 2 (broken "Show Welcome on Launch" menu item) — fixed by removal**,
+  not by wiring it up. See `docs/decisions.md`.
+- **Finding 3 (wrong Find/Replace shortcut in `welcome.md`) — fixed.** Now
+  reads `Cmd/Ctrl+F` to open, `F3`/`Shift+F3` for next/previous, matching
+  `ShortcutsDialog.tsx`.
+- **Finding 4 (inconsistent unsaved-changes UX) — fixed.** New/Open/tree-nav
+  all now go through one `confirmDiscardIfDirty()` helper in `App.tsx` that
+  calls a new `dialog:confirmDiscard` IPC handler — the same native
+  Save/Don't Save/Cancel dialog used on window close, with "Save" actually
+  invoking `onSave()` first. Replaces the three separate bare
+  `window.confirm('Discard unsaved changes?')` call sites.
+- **Finding 5 (dead `Tooltip` + inconsistent toolbar titles) — partially
+  fixed.** Added `title` attributes to every toolbar button that was missing
+  one (New/Open/Open Folder/Save/Save As/TOC/GH Ext/Split-Tabs), each stating
+  its shortcut. The built-but-unused `components/Tooltip.tsx` itself was left
+  alone — deciding whether to wire it in (richer hover UI) or delete it
+  (dead code) needs a call on whether native `title` tooltips are good enough
+  long-term; deferred, not forgotten.
+
+### Still open from the original list
+
+Not touched this round: FileTree/Toc ARIA semantics, dialog focus trapping,
+keyboard-operable resize divider, simultaneous fixed-width side panels, `GH
+Ext` having no in-content affordance, no autosave/crash recovery. And the
+live-user-testing pass is still outstanding (see previous entry).
+
+---
+
+## 2026-08-05 — first live-driven pass (layout/menus/buttons/flows)
+
+First pass that actually drives the running app rather than only reading
+source, using the new `run-mditor` skill (raw CDP; done via `text`/`dom`
+DOM dumps only, in the mistaken belief no pixel screenshots were possible
+here - corrected later the same day, see `docs/decisions.md`'s "real
+screenshots via CDP" entry). Organized loosely around Nielsen's
+heuristics; flows exercised safely (no native dialogs - see the skill's
+Gotchas for why those are off-limits here).
+
+### Flows verified working correctly
+
+- **Folder browser renders real content.** Toggling "Files" on an
+  already-open folder (via the persisted last-folder path) shows the
+  correct nested tree (folders collapsible, files listed, correct
+  indentation) - matches source expectations.
+- **GH Ext toggle correctly changes rendering.** Off → 0 rendered
+  `.markdown-alert` callouts (raw blockquote fallback). On → 2 rendered
+  callouts with icon + "Note"/"Tip" label. Confirms the feature works as
+  documented, not just as coded.
+- **Both dialogs (Shortcuts, Settings) open with real content and close
+  correctly on Escape.** No hangs, no dead focus traps that block Escape
+  itself.
+- **TOC click-to-scroll works in *both* panes**, editor and preview,
+  landing within ~20px of each other for the same heading (editor via
+  CodeMirror scrollTop, preview via smooth-scroll to the heading element).
+- **The resize divider's drag math is correct** - simulated a
+  mousedown/mousemove/mouseup drag to 75% width and the workspace grid
+  columns updated exactly as expected (`50% 6px 50%` → `75% 6px 25%`).
+- **Split ⇄ Tabs view-mode switching is clean** - tab strip
+  appears/disappears correctly, `aria-selected` flips correctly when
+  switching between Editor/Preview tabs.
+
+### Two false alarms (methodology, not app bugs - logged so they aren't re-litigated)
+
+- Checking `.filetree`/alert counts immediately after a click sometimes
+  came back empty/stale - not a bug, just React state + an async IPC
+  round-trip (folder scan) not having resolved yet before the very next
+  CDP call landed. Needed a short (200-500ms) delay after any click that
+  triggers an IPC call before reading DOM state.
+- `document.body.innerText.includes("[!NOTE]")` was `true` even with GH
+  Ext *on* and alerts properly rendered - not a rendering bug. The
+  welcome doc's own prose literally says `> [!NOTE]` as an example
+  inside the rendered alert body. Scoping the check to
+  `.workspace-preview .markdown-alert` (element count, not raw text
+  search) gave the real signal.
+
+### One new finding from actually driving it
+
+- **No loading indicator while a folder is being scanned.** Opening a
+  folder (or auto-reopening the last one on launch) has no "scanning…"
+  state anywhere in `FileTree.tsx` or `App.tsx` (confirmed absent -
+  no `loading`/`isLoading` in either file). For a large directory this
+  reads as visibility-of-system-status violation: the panel is just
+  empty or stale-looking until the scan resolves, with nothing telling
+  the user it's still working. Not yet triaged into `docs/decisions.md`.
+
+### Housekeeping
+
+Testing used the user's real dev-profile `localStorage` (Electron's
+shared unpackaged-app profile, not the installed MDitor.app) since that's
+what `npm run dev`/the driver load. Settings were restored to their
+original captured values (`showWelcomeOnLaunch: false`, `defaultView:
+"tabs"`, `activeTab: "preview"`, `tocVisible: true`, `fileTreeVisible:
+false`) before finishing. `lastFolder` (a real project of the user's) was
+only ever read, never modified.
+
+---
+
+## 2026-08-05 — follow-up: loading-indicator finding fixed
+
+Fixed the "no loading indicator while a folder is being scanned" finding
+from the pass above.
+
+- Added `folderLoading` state in `App.tsx`, set around all three places
+  that call `window.api.openFolder`/`reopenFolder` (explicit "Open
+  Folder…", auto-reopening the last folder on launch, and the rescan
+  triggered by toggling "show hidden files").
+- Before any folder has ever loaded (`folder === null`), a standalone
+  `Opening folder…` placeholder renders in the sidebar slot - the only
+  case where nothing else exists yet to host a loading cue.
+- Once a folder exists, rescans (e.g. the hidden-files toggle) show a
+  small "Refreshing…" line inside the existing `FileTree` instead of
+  hiding the current (still-valid) tree - avoids a jarring content flash
+  for what's usually a near-instant rescan.
+- Live-verified via the `run-mditor` driver: polling
+  `.filetree-refreshing` at 3ms intervals right after toggling "show
+  hidden files" caught it present for ~3 ticks (~9ms) then correctly
+  gone, with the tree still showing the right item count (29) afterward.
+  For a small/medium folder this window is genuinely brief - the fix
+  matters most for large directories, which weren't specifically tested.
+
+### A driver bug this surfaced (fixed in the skill, not the app)
+
+Verifying this exposed a real bug in `run-mditor`'s own `quit` command:
+`.bin/vite` and `.bin/electron` are themselves wrapper scripts that spawn
+the real binary as a *child of the child* - killing just the direct
+process handle left the actual Electron.app process running as an
+orphan (confirmed via `ps aux` after a "clean" quit). Fixed by spawning
+both with `detached: true` and killing the whole process group via the
+negative PID. Re-verified clean after the fix - see the skill's own
+Gotchas/history for detail; not an MDitor bug, a driver-tooling one.
+
+---
+
+## 2026-08-05 — first visual/design audit (real screenshots via CDP)
+
+Corrected a wrong assumption from the prior pass (no pixel screenshots
+possible here) - `Page.captureScreenshot` works fine despite the missing
+OS screen-capture permissions (see `docs/decisions.md`'s "real
+screenshots via CDP" entry). This pass used real PNGs of the toolbar,
+both themes, both dialogs, and an open file tree with real content -
+not DOM dumps.
+
+### Confirmed findings
+
+- **The toolbar mixes four distinct button visual languages** in one
+  contiguous cluster: circular icon-only buttons (`?`, Settings gear),
+  plain-text toggle buttons with a border-only active state (Files, TOC,
+  GH Ext), and a segmented pill control with a filled active state
+  (Split/Tabs). No single unifying "this is pressed/on" visual language
+  across the toolbar - a user has to learn the active-state look
+  separately for each button group. Visible in every toolbar screenshot;
+  not a subtle effect.
+- **The resize divider has no visual affordance.** It's a bare 6px
+  hairline with no grip/dots icon and no visible hover-state change in a
+  static capture - nothing signals "drag this" to a first-time user, on
+  top of the earlier-logged lack of keyboard operability.
+- **Editor and preview panes have different left-padding rhythm.**
+  Measured from screenshots: editor content sits ~44px from its pane's
+  left edge (line-number gutter + content), preview content sits ~70px
+  from its pane's left edge. Modest but measurable and consistent across
+  captures - a rigorous pass would reconcile these.
+
+### Confirmed strengths (worth preserving, not just fixing)
+
+- FileTree correctly bolds folder names and uses regular weight for
+  files - a real, working visual hierarchy cue, not just indentation.
+- SettingsDialog's inline hint text (e.g. *"GitHub's renderer strips
+  `<u>`; pick `<ins>` for github.com compatibility"*) is genuinely good,
+  specific microcopy explaining *why* a setting matters, not just what
+  it does.
+- Both dialogs share one consistent header/close-button/separator
+  pattern; ShortcutsDialog's keycap styling and FILE/EDITING/VIEW
+  grouping read cleanly.
+- Typography hierarchy in the preview (H1 vs H2 size/weight step) and
+  in the editor (heading-line underline decoration in the source view)
+  both read correctly in both themes.
+
+### Three false alarms, rigorously chased down and disproven (logged so they aren't re-litigated)
+
+All three looked like real bugs on first read and turned out not to be -
+each is now a Gotcha in the skill so the next pass doesn't re-derive them:
+
+1. **"Settings/Shortcuts dialogs ignore dark mode"** - two screenshots
+   showed a white dialog over a dark toolbar. Root cause: I'd mutated
+   `localStorage.settings.theme` via `eval` from *outside* React without
+   a `reload()`, so the dialog rendered React's stale in-memory `theme`
+   while the toolbar's CSS class (set imperatively) reflected a
+   different value. A clean, controlled repro (explicit `theme: 'dark'`
+   + `reload` + `getComputedStyle` on `.dialog`) showed perfect
+   consistency: `rgb(13, 17, 23)` background, correct radio selection,
+   correct toolbar. Not a real bug.
+2. **"`Files` toggle doesn't get the active-state styling `TOC`/`GH Ext`
+   get"** - `click-text Files` toggled it *off* from an unknown
+   already-on persisted state, so the button legitimately had no
+   `active` class. Confirmed via an explicit `fileTreeVisible: true` +
+   reload + `getComputedStyle` check: identical `rgb(47, 129, 247)`
+   border on both buttons. Not a real bug.
+3. **A suspected localStorage-flush/data-loss bug in `quit`'s
+   process-group SIGTERM** - chased with five separate controlled
+   reproductions (single-key write, multi-field write, double-reload
+   pattern, immediate-quit, and the exact original sequence);
+   `localStorage` persisted correctly across `launch`→`quit`→`launch`
+   in every one. Concluded the original anomaly was a one-off artifact
+   of an earlier *manual* `pkill` cleanup (bypassing the driver's proper
+   `quit` path), not a systemic issue - see `docs/decisions.md`.
+
+### Not yet done
+
+No rigorous WCAG contrast-ratio measurement (would need actual computed
+luminance, not eyeballing) - the "contrast looks comfortable in both
+themes" note above is a qualitative impression, not a certified
+accessibility check. No screenshots taken of the FileTree in light mode,
+of a long document scrolled mid-way, or of narrow/resized window widths
+(responsive behavior untested).
+
+---
+
+## 2026-08-05 — follow-up: the 3 confirmed design findings fixed
+
+Fixed all three confirmed findings from the design-audit pass above
+(`app.css`, `theme.ts` in `src/renderer/editor/`).
+
+1. **Toolbar's four active-state visual languages → one.** `button.active`
+   no longer sets `border-color` - it was the border ring that made
+   standalone toggles (Files/TOC/GH Ext) look different from the
+   segmented Split/Tabs control, which structurally can't show a border
+   (`.view-toggle button { border: none }`). Now every toggle uses the
+   same soft-accent-fill + accent-text look, borderless. `.tab-strip-tab`
+   and `.filetree-hidden-toggle` have their own fully self-contained
+   `.active` rules at higher specificity, so they're unaffected.
+2. **Resize divider now has a real affordance.** Added a small column of
+   dots centered on the divider (`::after`, pure CSS, no new markup) -
+   dim at rest, switching to the pane background color on hover so it
+   stays visible against the divider's own accent-colored hover state.
+3. **Editor/preview padding rhythm.** First attempt bumped
+   `.cm-content`'s padding - wrong direction (editor's offset from its
+   pane edge, ~42px, was already *larger* than preview's, ~33px;
+   increasing it further widened the gap instead of closing it - caught
+   this via `getBoundingClientRect` math before it shipped). Corrected
+   by raising `.preview`'s left padding 32px → 40px instead. Measured
+   gap: ~9px → ~0.85px.
+
+All three verified live via `run-mditor` (`getComputedStyle`,
+`getBoundingClientRect`, and real screenshots in both themes), not just
+typechecked. Confirmed via screenshot in light mode too - no regression
+there.
+
+---
+
+## 2026-08-05 — remaining backlog cleared: accessibility, GH-Ext affordance, crash recovery
+
+Closed out everything still open from the earlier passes in one go, at
+the user's request ("any reason not to fix all your findings now?").
+
+### Fixed
+
+- **Dead `Tooltip.tsx` — deleted**, not wired in. The discoverability gap
+  it would have addressed is already covered by the native `title`
+  attributes added earlier; keeping an unused, more elaborate component
+  around was just dead code. (Explicit call made by the assistant, not
+  asked first - flagged as reversible if wrong.)
+- **TOC now marks the current heading** while scrolling
+  (`aria-current="true"` + a visual left-accent marker), tracked from
+  whichever pane is actually on screen (preview's scroll position in
+  split mode or when the preview tab is active; the editor's line
+  position in tabs+editor mode). Deliberately *not* `role="tree"`/
+  `"treeitem"` - a flat, always-expanded outline has no expand/collapse
+  or arrow-key roving, so a tree role without tree keyboard behavior
+  would be a half-implemented pattern, worse than no role at all.
+- **FileTree got real ARIA tree semantics AND matching keyboard
+  navigation** - `role="tree"/"treeitem"`, `aria-expanded`,
+  `aria-selected`, roving `tabIndex`, and Arrow Up/Down/Left/Right/Home/
+  End all working (collapse/expand/move/jump-to-ends). This one *did*
+  get the full pattern, correctly, specifically to avoid the half-baked
+  trap noted above.
+- **Both dialogs (Settings, Shortcuts) now trap focus properly**: Tab
+  wraps at the last focusable element back to the first (and Shift+Tab
+  the other way), initial focus lands on the first focusable element on
+  open, and focus returns to whatever opened the dialog once it closes.
+  Shared via a new `useFocusTrap` hook. Also moved `role="dialog"
+  aria-modal="true"` from the backdrop onto the actual dialog panel
+  (more correct placement) and added `aria-labelledby` pointing at each
+  dialog's own heading.
+- **Resize divider is keyboard-operable**: focusable, Arrow Left/Right
+  nudge it 2% (Shift+Arrow for 10%), Home/End jump to the 15%/85%
+  bounds - same bounds the mouse-drag already enforced.
+- **GH Ext now has an in-content affordance.** When GH Ext is off and
+  the open document actually contains GitHub-only syntax (alerts,
+  footnotes, single-tilde strikethrough, or a real emoji shortcode -
+  checked against the actual gemoji name list, not a bare `:word:`
+  regex, to avoid false-positiving on plain text like "10:30 pm"), a
+  banner appears above the preview naming which features are affected
+  with a one-click "Turn on GH Ext" button. Silent otherwise - it only
+  appears when there's something to say.
+- **Autosave / crash recovery**, with a critical pivot mid-implementation
+  - see below.
+
+### The crash-recovery pivot (localStorage doesn't survive a kill)
+
+Built autosave the obvious way first: debounce a draft snapshot into
+`localStorage` while the buffer is dirty. Before calling it done, tested
+whether it actually survives the failure mode it exists for - killed the
+process abruptly mid-edit and relaunched. The draft was gone. Chased this
+through five separate controlled tests (immediate-kill, 15s-wait-then-kill,
+a brand-new never-used profile, and a *graceful* CDP `Browser.close`
+instead of SIGTERM) - all lost the write. A parallel `fs.writeFile` to the
+same profile directory survived every one of the same kill methods.
+
+**Fixed properly, not worked around**: the draft now persists via a real
+file (`draft.json` in the app's userData dir) written through a new IPC
+round-trip (`window.api.saveDraft/loadDraft/clearDraft`), not
+`localStorage`. Verified end-to-end: dirty the buffer → wait for the
+debounced write → confirm the file exists with correct content → kill the
+process abruptly → relaunch → recovery banner appears with the right
+filename/timestamp → **Restore** loads the content and correctly marks it
+dirty → **Discard** clears the file and the banner doesn't reappear.
+Full writeup and the exact reproduction steps are in
+`docs/decisions.md`'s "Crash-recovery drafts persist via a file" entry.
+
+**This has a real implication beyond crash recovery**: every other
+persisted preference (`settings.ts`'s view mode, theme, last folder,
+show-hidden flag) still lives in `localStorage`, sharing the same
+unverified durability. Confirmed directly, more than once, that a
+settings write given a full 15 seconds to settle before an abrupt kill
+still read back stale after relaunch, on a clean process slate. Lower
+stakes than losing document content (a reverted UI preference is an
+annoyance, not data loss), so not escalated into the same fix this
+round - see `docs/decisions.md` for the "not resolved here" note. If a
+user reports "MDitor keeps forgetting my view mode/theme after a
+crash/force-quit," this is why, and the fix is the same file-via-IPC
+pattern applied to the draft.
+
+**Known, disclosed side effect of this investigation**: while chasing
+the above, the assistant's own attempts to reset `fileTreeVisible` back
+to `false` on the user's real dev-profile localStorage did not
+reliably take (same underlying issue). The user's actual settings may
+currently show the File Tree panel open on next `npm run dev` launch -
+a one-click, self-correcting annoyance (toggling "Files" once and it
+persists normally from then on, from real interactive use rather than
+this automated back-and-forth), not a data-loss concern.
+
+### Verification
+
+All fixes typecheck clean and were verified live via `run-mditor`
+(`getComputedStyle`, `getBoundingClientRect`, `aria-*` attribute reads,
+synthetic keyboard events, and the full crash-recovery file-survival
+test above) - not just eyeballed or typechecked. One testing-methodology
+gotcha surfaced and is now documented in the skill itself: `.focus()`
+and a later `dispatchEvent()` split across *separate* CDP `eval` calls
+intermittently lost `document.activeElement` entirely in this
+headless-launched window; folding multi-step keyboard interactions into
+one `eval` with internal `await`-based delays was reliable every time
+this was tried (see `SKILL.md`'s Gotchas).

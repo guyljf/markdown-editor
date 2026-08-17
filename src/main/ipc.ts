@@ -10,6 +10,8 @@ import {
   SaveAsArgs,
   SaveResult,
   ExportPdfArgs,
+  DiscardChoice,
+  Draft,
 } from '../shared/types';
 
 const MARKDOWN_FILTER = {
@@ -119,6 +121,16 @@ async function openFolderAt(
   return { root, tree };
 }
 
+function showReadError(filePath: string, err: unknown): void {
+  const detail = err instanceof Error ? err.message : String(err);
+  dialog.showErrorBox('Couldn’t open file', `${filePath}\n\n${detail}`);
+}
+
+function showWriteError(filePath: string, err: unknown): void {
+  const detail = err instanceof Error ? err.message : String(err);
+  dialog.showErrorBox('Couldn’t save file', `${filePath}\n\n${detail}`);
+}
+
 export function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.FileOpen, async (event): Promise<FileResult | null> => {
     const win = BrowserWindow.fromWebContents(event.sender) ?? undefined;
@@ -129,8 +141,13 @@ export function registerIpcHandlers(): void {
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     const filePath = result.filePaths[0]!;
-    const content = await fs.readFile(filePath, 'utf8');
-    return { path: filePath, content };
+    try {
+      const content = await fs.readFile(filePath, 'utf8');
+      return { path: filePath, content };
+    } catch (err) {
+      showReadError(filePath, err);
+      return null;
+    }
   });
 
   ipcMain.handle(
@@ -139,9 +156,29 @@ export function registerIpcHandlers(): void {
       try {
         const content = await fs.readFile(filePath, 'utf8');
         return { path: filePath, content };
-      } catch {
+      } catch (err) {
+        showReadError(filePath, err);
         return null;
       }
+    },
+  );
+
+  ipcMain.handle(
+    IpcChannels.ConfirmDiscard,
+    async (event): Promise<DiscardChoice> => {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+      const result = await dialog.showMessageBox(win!, {
+        type: 'warning',
+        buttons: ['Save', "Don't Save", 'Cancel'],
+        defaultId: 0,
+        cancelId: 2,
+        title: 'Unsaved changes',
+        message: 'Save changes before continuing?',
+        detail: 'Your changes will be lost if you don’t save them.',
+      });
+      if (result.response === 0) return 'save';
+      if (result.response === 1) return 'discard';
+      return 'cancel';
     },
   );
 
@@ -173,9 +210,14 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(
     IpcChannels.FileSave,
-    async (_event, args: SaveArgs): Promise<SaveResult> => {
-      await fs.writeFile(args.path, args.content, 'utf8');
-      return { path: args.path };
+    async (_event, args: SaveArgs): Promise<SaveResult | null> => {
+      try {
+        await fs.writeFile(args.path, args.content, 'utf8');
+        return { path: args.path };
+      } catch (err) {
+        showWriteError(args.path, err);
+        return null;
+      }
     },
   );
 
@@ -191,8 +233,13 @@ export function registerIpcHandlers(): void {
       if (result.canceled || !result.filePath) return null;
       let target = result.filePath;
       if (!/\.[a-z0-9]+$/i.test(basename(target))) target += '.md';
-      await fs.writeFile(target, args.content, 'utf8');
-      return { path: target };
+      try {
+        await fs.writeFile(target, args.content, 'utf8');
+        return { path: target };
+      } catch (err) {
+        showWriteError(target, err);
+        return null;
+      }
     },
   );
 
@@ -265,4 +312,42 @@ export function registerIpcHandlers(): void {
       }
     },
   );
+
+  // Crash-recovery draft. Deliberately a plain file, not localStorage:
+  // confirmed via testing that an abrupt process kill (a crash, or a
+  // force-quit - exactly the scenario this exists for) does not reliably
+  // flush Chromium's DOM Storage backend to disk, no matter how much time
+  // elapses beforehand. Once fs.writeFile's promise resolves, the data has
+  // been handed to the OS via a real write() syscall and survives the
+  // process dying afterward - localStorage's in-process commit queue does
+  // not carry the same guarantee.
+  const draftPath = join(app.getPath('userData'), 'draft.json');
+
+  ipcMain.handle(IpcChannels.DraftSave, async (_event, draft: Draft): Promise<void> => {
+    try {
+      await fs.writeFile(draftPath, JSON.stringify(draft), 'utf8');
+    } catch {
+      // best-effort - crash recovery failing silently is still strictly
+      // better than crashing the app over a failed recovery snapshot
+    }
+  });
+
+  ipcMain.handle(IpcChannels.DraftLoad, async (): Promise<Draft | null> => {
+    try {
+      const raw = await fs.readFile(draftPath, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<Draft>;
+      if (typeof parsed.content !== 'string' || typeof parsed.timestamp !== 'number') return null;
+      return { filePath: parsed.filePath ?? null, content: parsed.content, timestamp: parsed.timestamp };
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle(IpcChannels.DraftClear, async (): Promise<void> => {
+    try {
+      await fs.unlink(draftPath);
+    } catch {
+      // already gone - fine
+    }
+  });
 }

@@ -9,16 +9,19 @@ import {
 } from 'react';
 import { renderMarkdown } from '../markdown/render';
 import { MIN_MATCH_LEN, normalizeForMatch } from '../markdown/locate';
+import { detectGhOnlyFeatures, GH_FEATURE_LABELS } from '../markdown/ghDetect';
 
 interface Props {
   source: string;
   ghMode: boolean;
   basePath: string | null;
+  onEnableGhExt?: () => void;
 }
 
 export interface PreviewHandle {
   scrollToSlug(slug: string): void;
   scrollToHeading(index: number): void;
+  currentHeadingIndex(): number;
   headingIndexAtCoords(x: number, y: number): number;
   textAtCoords(x: number, y: number): string;
   revealText(opts: { snippet: string; headingIndex: number }): void;
@@ -54,7 +57,7 @@ function getMermaid(): Promise<Mermaid> {
 }
 
 const Preview = forwardRef<PreviewHandle, Props>(function Preview(
-  { source, ghMode, basePath },
+  { source, ghMode, basePath, onEnableGhExt },
   ref,
 ) {
   const [debounced, setDebounced] = useState(source);
@@ -160,6 +163,13 @@ const Preview = forwardRef<PreviewHandle, Props>(function Preview(
     setSearchOpen(false);
   }, []);
 
+  // Only worth checking when the toggle is off - the point is flagging
+  // syntax that ISN'T rendering right now, not describing what already is.
+  const ghOnlyFeatures = useMemo(
+    () => (ghMode ? [] : detectGhOnlyFeatures(debounced)),
+    [ghMode, debounced],
+  );
+
   useImperativeHandle(ref, () => ({
     scrollToSlug(slug: string) {
       const host = hostRef.current;
@@ -189,6 +199,20 @@ const Preview = forwardRef<PreviewHandle, Props>(function Preview(
           { once: true },
         );
       });
+    },
+    currentHeadingIndex() {
+      const host = hostRef.current;
+      if (!host) return 0;
+      const headings = host.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6');
+      if (headings.length === 0) return 0;
+      const hostTop = host.getBoundingClientRect().top;
+      let result = 0;
+      for (let i = 0; i < headings.length; i++) {
+        const r = headings[i]!.getBoundingClientRect();
+        if (r.top <= hostTop + 24) result = i;
+        else break;
+      }
+      return result;
     },
     headingIndexAtCoords(_x: number, y: number) {
       const host = hostRef.current;
@@ -395,6 +419,20 @@ const Preview = forwardRef<PreviewHandle, Props>(function Preview(
           >
             ✕
           </button>
+        </div>
+      )}
+      {ghOnlyFeatures.length > 0 && (
+        <div className="gh-ext-hint">
+          <span>
+            This document uses GitHub-only syntax (
+            {ghOnlyFeatures.map((f) => GH_FEATURE_LABELS[f]).join(', ')}) that won't
+            render until GH Ext is on.
+          </span>
+          {onEnableGhExt && (
+            <button type="button" onClick={onEnableGhExt}>
+              Turn on GH Ext
+            </button>
+          )}
         </div>
       )}
       <div

@@ -17,7 +17,6 @@ export type MenuAction =
   | 'find'
   | 'showShortcuts'
   | 'showSettings'
-  | 'toggleWelcomeOnLaunch'
   | 'takeMeThere'
   | 'formatStrike'
   | 'exportPdf';
@@ -140,11 +139,6 @@ export function buildAppMenu(getFocused: () => BrowserWindow | null): void {
           label: 'Toggle GH Ext (GitHub Extensions)',
           accelerator: 'CmdOrCtrl+Shift+G',
           click: send('toggleGh'),
-        },
-        { type: 'separator' },
-        {
-          label: 'Show Welcome on Launch',
-          click: send('toggleWelcomeOnLaunch'),
         },
         { type: 'separator' },
         { role: 'reload' },
