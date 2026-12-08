@@ -1,3 +1,6 @@
+import { displayName } from '../fileName';
+import { shortcut } from '../platform';
+
 function GitHubMark(): JSX.Element {
   return (
     <svg
@@ -29,21 +32,53 @@ function GearIcon(): JSX.Element {
   );
 }
 
+/**
+ * The Auto-save toggle's state: off, on and saving, or on but not saving
+ * right now, for the reason named.
+ */
+export type AutoSaveStatus =
+  | 'off'
+  | 'on'
+  | 'untitled'
+  | 'missing'
+  | 'conflict'
+  | 'failed'
+  | 'recovered';
+
+const AUTO_SAVE_TIPS: Record<AutoSaveStatus, string> = {
+  off: 'Auto-save is off',
+  on: 'Auto-save is on: changes are saved a moment after you stop typing',
+  untitled: 'Auto-save is on and starts once this document has been saved to a file',
+  missing: 'Auto-save is paused: the file was deleted or moved. Save to recreate it',
+  conflict: 'Auto-save is paused: the file changed on disk. Reload it or save your version to resume',
+  failed: 'Auto-save is paused because saving failed. Save to resume',
+  recovered: 'Auto-save is paused until you save the recovered changes',
+};
+
+// On, but not saving until the user acts. (Untitled is on too, with nothing
+// to save to yet.)
+const AUTO_SAVE_PAUSED: ReadonlySet<AutoSaveStatus> = new Set<AutoSaveStatus>([
+  'missing',
+  'conflict',
+  'failed',
+  'recovered',
+]);
+
 interface Props {
   filePath: string | null;
   dirty: boolean;
+  autoSaveStatus: AutoSaveStatus;
   viewMode: 'split' | 'tabs';
+  filesVisible: boolean;
   tocVisible: boolean;
-  folderOpen: boolean;
-  fileTreeVisible: boolean;
   ghMode: boolean;
   onNew: () => void;
   onOpen: () => void;
-  onOpenFolder: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  onToggleAutoSave: () => void;
   onToggleViewMode: () => void;
-  onToggleFileTree: () => void;
+  onToggleFiles: () => void;
   onToggleToc: () => void;
   onToggleGh: () => void;
   onShowShortcuts: () => void;
@@ -54,40 +89,68 @@ export default function Toolbar(props: Props): JSX.Element {
   const {
     filePath,
     dirty,
+    autoSaveStatus,
     viewMode,
+    filesVisible,
     tocVisible,
-    folderOpen,
-    fileTreeVisible,
     ghMode,
     onNew,
     onOpen,
-    onOpenFolder,
     onSave,
     onSaveAs,
+    onToggleAutoSave,
     onToggleViewMode,
-    onToggleFileTree,
+    onToggleFiles,
     onToggleToc,
     onToggleGh,
     onShowShortcuts,
     onShowSettings,
   } = props;
 
-  const fileName = filePath ? filePath.split(/[\\/]/).pop() : 'Untitled';
+  const fileName = displayName(filePath);
+  const autoSaveOn = autoSaveStatus !== 'off';
+  const autoSavePaused = AUTO_SAVE_PAUSED.has(autoSaveStatus);
 
   return (
     <header className="toolbar">
       <div className="toolbar-left">
-        <button type="button" onClick={onNew}>New</button>
-        <button type="button" onClick={onOpen}>Open</button>
-        <button type="button" onClick={onOpenFolder}>Open Folder</button>
-        <button type="button" onClick={onSave}>Save</button>
-        <button type="button" onClick={onSaveAs}>Save As</button>
+        <button type="button" className="file-button" onClick={onNew} title={`New (${shortcut('Mod+N')})`}>
+          New
+        </button>
+        <button type="button" className="file-button" onClick={onOpen} title={`Open (${shortcut('Mod+O')})`}>
+          Open
+        </button>
+        <button type="button" className="file-button" onClick={onSave} title={`Save (${shortcut('Mod+S')})`}>
+          Save
+        </button>
+        <button
+          type="button"
+          className="file-button save-as-button"
+          onClick={onSaveAs}
+          title={`Save As (${shortcut('Mod+Shift+S')})`}
+        >
+          Save As
+        </button>
+        <button
+          type="button"
+          className={`autosave-toggle ${autoSaveOn ? 'active' : ''} ${
+            autoSaveOn && autoSaveStatus !== 'on' ? 'waiting' : ''
+          } ${autoSavePaused ? 'paused' : ''}`}
+          onClick={onToggleAutoSave}
+          aria-pressed={autoSaveOn}
+          aria-label={autoSavePaused ? 'Auto-save, paused' : 'Auto-save'}
+          title={`${AUTO_SAVE_TIPS[autoSaveStatus]} (${shortcut('Mod+Shift+A')})`}
+        >
+          <span className="autosave-switch" aria-hidden="true" />
+          <span className="autosave-label">Auto-save</span>
+        </button>
       </div>
       <div className="toolbar-center">
-        <span className="filename">
+        {/* Narrow windows cut a long name short; the full path is on hover. */}
+        <span className="filename" title={filePath ?? undefined}>
           {fileName}
-          {dirty ? ' •' : ''}
         </span>
+        {dirty && <span className="dirty-dot">•</span>}
       </div>
       <div className="toolbar-right">
         <button
@@ -103,39 +166,41 @@ export default function Toolbar(props: Props): JSX.Element {
           type="button"
           className="icon-button"
           onClick={onShowSettings}
-          title="Settings"
+          title={`Settings (${shortcut('Mod+,')})`}
           aria-label="Settings"
         >
           <GearIcon />
         </button>
-        {folderOpen && (
-          <button
-            type="button"
-            className={fileTreeVisible ? 'active' : ''}
-            onClick={onToggleFileTree}
-            title="Toggle File Tree (Cmd/Ctrl+Shift+E)"
-          >
-            Files
-          </button>
-        )}
         <button
           type="button"
-          className={tocVisible ? 'active' : ''}
+          className={`panel-toggle ${filesVisible ? 'active' : ''}`}
+          onClick={onToggleFiles}
+          aria-pressed={filesVisible}
+          title={`Toggle Files panel (${shortcut('Mod+Shift+F')})`}
+        >
+          Files
+        </button>
+        <button
+          type="button"
+          className={`panel-toggle ${tocVisible ? 'active' : ''}`}
           onClick={onToggleToc}
-          title="Toggle Table of Contents (TOC)"
+          aria-pressed={tocVisible}
+          title={`Toggle Table of Contents (${shortcut('Mod+Shift+T')})`}
         >
           TOC
         </button>
         <button
           type="button"
-          className={ghMode ? 'active' : ''}
+          className={`gh-toggle ${ghMode ? 'active' : ''}`}
           onClick={onToggleGh}
+          aria-pressed={ghMode}
           aria-label="Toggle GitHub extensions"
+          title={`Toggle GitHub extensions (${shortcut('Mod+Shift+G')})`}
         >
           <GitHubMark />
-          GH Ext
+          <span className="gh-label">GH Ext</span>
         </button>
-        <div className="view-toggle">
+        <div className="view-toggle" title={`Toggle Split / Tabs (${shortcut('Mod+\\')})`}>
           <button
             type="button"
             className={viewMode === 'split' ? 'active' : ''}

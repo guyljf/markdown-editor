@@ -8,11 +8,23 @@ export interface Settings {
 
   showWelcomeOnLaunch: boolean;
   defaultView: 'split' | 'tabs';
-  activeTab: 'editor' | 'preview';
-  tocVisible: boolean;
-  fileTreeVisible: boolean;
   ghOnByDefault: boolean;
   theme: Theme;
+
+  /** Starting state of a window's Auto-save toggle whenever a file is opened or created. */
+  autoSaveOnOpen: boolean;
+  /** Folder (relative to the document) that pasted/dropped images are saved into; '' = alongside it. */
+  imageFolder: string;
+  /** Keep editor and preview scroll positions in step in split view. */
+  scrollSync: boolean;
+  /** Keep the caret line vertically centered while typing. */
+  typewriterMode: boolean;
+  /** Window zoom factor (1 = 100%), restored on launch. */
+  zoomFactor: number;
+  /** Preview text size as a factor of its normal size (1 = 100%). */
+  previewFontScale: number;
+  vimMode: boolean;
+  lintEnabled: boolean;
 
   _v: number;
 }
@@ -26,11 +38,16 @@ export const DEFAULT_SETTINGS: Settings = {
   underlineMarker: 'ins',
   showWelcomeOnLaunch: true,
   defaultView: 'split',
-  activeTab: 'editor',
-  tocVisible: true,
-  fileTreeVisible: true,
   ghOnByDefault: true,
   theme: 'auto',
+  autoSaveOnOpen: false,
+  imageFolder: 'assets',
+  scrollSync: true,
+  typewriterMode: false,
+  zoomFactor: 1,
+  previewFontScale: 1,
+  vimMode: false,
+  lintEnabled: true,
   _v: CURRENT_VERSION,
 };
 
@@ -81,44 +98,20 @@ export function loadSettings(): Settings {
   return settings;
 }
 
+/**
+ * Calls `cb` with the stored settings whenever another window saves its own.
+ * Each window saves its whole copy, so one that missed a change would
+ * otherwise write the old value back with its next unrelated change.
+ */
+export function onSettingsSaved(cb: (s: Settings) => void): () => void {
+  const listener = (e: StorageEvent) => {
+    if (e.key === SETTINGS_KEY && e.newValue !== null) cb(loadSettings());
+  };
+  window.addEventListener('storage', listener);
+  return () => window.removeEventListener('storage', listener);
+}
+
 export function saveSettings(s: Settings): void {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...s, _v: CURRENT_VERSION }));
   localStorage.removeItem(LEGACY_WELCOME_KEY);
-}
-
-const LAST_FOLDER_KEY = 'mditor.lastFolder';
-
-export function loadLastFolder(): string | null {
-  try {
-    return localStorage.getItem(LAST_FOLDER_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function saveLastFolder(path: string | null): void {
-  try {
-    if (path) localStorage.setItem(LAST_FOLDER_KEY, path);
-    else localStorage.removeItem(LAST_FOLDER_KEY);
-  } catch {
-    // ignore storage failures
-  }
-}
-
-const SHOW_HIDDEN_KEY = 'mditor.showHiddenFiles';
-
-export function loadShowHiddenFiles(): boolean {
-  try {
-    return localStorage.getItem(SHOW_HIDDEN_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function saveShowHiddenFiles(show: boolean): void {
-  try {
-    localStorage.setItem(SHOW_HIDDEN_KEY, show ? '1' : '0');
-  } catch {
-    // ignore storage failures
-  }
 }
