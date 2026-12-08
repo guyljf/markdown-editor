@@ -508,3 +508,36 @@ shows no hint and both render as `<del>`; adding an alert brings the hint
 back listing only "alerts"; the welcome document's hint lists alerts,
 footnotes and emoji shortcodes, and its table renders `~one tilde~` struck
 through.
+
+---
+
+## 2026-12-08 — follow-up: TOC highlight at the bottom of documents fixed (footnotes, short last section)
+
+Fixes finding 2 of the 2026-12-08 merge entry. `Preview.tsx`'s
+`currentHeadingIndex()` now skips headings inside
+`<section class="footnotes">`, so its index lines up with the TOC again.
+Upstream's other preview heading lookups are unchanged.
+
+Checked live (GH Ext on, Tabs view, preview showing): a document with
+three headings and 40 footnotes marks "Intro" at the top, "Middle" in
+the middle, and "Last" at the very bottom, where the footnotes heading
+is 608px above the pane's top. The old count gave index 3 there, past
+the end of the 3-entry TOC, so nothing was marked.
+
+Also fixed in the same change: the TOC marks the heading at the *top* of
+the pane, so a short final section could never be marked (scrolled to
+the bottom of the welcome document, it showed "Handy extras" while "Find
+your way around" was on screen). Once the preview is scrolled to the
+end, the last heading is now marked; a pane that doesn't scroll keeps
+the top-based answer. Checked live: Split view with the editor scrolled
+to the end (scroll sync leaves the preview at 1609 of 1610px, inside the
+2px tolerance) and Tabs view with the preview at the end both mark "Find
+your way around"; 300px / 150px above the end they go back to the
+top-based heading; a short non-scrolling document marks its first
+heading; the footnotes document still marks "Last" at the end.
+
+Known limit: only the final section benefits. A short section just
+before it can still be skipped (in Tabs view the welcome document goes
+from "Code highlighting" straight to "Find your way around" in the last
+pixels, never marking "Handy extras"). A smoother fix would move the
+activation line down the pane over the last screenful of scroll.

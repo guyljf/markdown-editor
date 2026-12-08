@@ -336,8 +336,24 @@ const Preview = forwardRef<PreviewHandle, Props>(function Preview(
     currentHeadingIndex() {
       const host = hostRef.current;
       if (!host) return 0;
-      const headings = host.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6');
+      // The index must line up with the TOC, which lists only the document's
+      // own headings. marked-footnote (GH Ext) appends a hidden
+      // <h2 class="sr-only">Footnotes</h2> inside <section class="footnotes">;
+      // counting it pointed past the TOC's last entry once it scrolled to the
+      // top, so nothing was marked.
+      const headings = Array.from(
+        host.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
+      ).filter((h) => !h.closest('section.footnotes'));
       if (headings.length === 0) return 0;
+      // The current heading is the last one at or above the pane's top, so a
+      // short final section could never become current: there's no room left
+      // to scroll its heading up there. Once the pane is scrolled to the end,
+      // the last heading counts. (A pane that doesn't scroll at all is always
+      // "at the end"; it keeps the top-based answer.)
+      const scrollable = host.scrollHeight > host.clientHeight + 1;
+      if (scrollable && host.scrollTop + host.clientHeight >= host.scrollHeight - 2) {
+        return headings.length - 1;
+      }
       const hostTop = host.getBoundingClientRect().top;
       let result = 0;
       for (let i = 0; i < headings.length; i++) {
