@@ -10,7 +10,7 @@ GFM, math (KaTeX), and mermaid render no matter what.
 |----------------|----------------------------------|
 | Tables         | this one                         |
 | Task lists     | see below                        |
-| Strikethrough  | ~~double tilde~~                 |
+| Strikethrough  | ~~double tilde~~ or ~one tilde~  |
 | Autolinks      | https://github.com               |
 
 - [x] Tables, task lists, strikethrough, autolinks
@@ -42,7 +42,7 @@ graph LR
 > You use [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] and [!CAUTION]
 
 
-Single-tilde strikethrough: ~one tilde~. Footnote ref: see [^1].
+Footnote ref: see [^1].
 
 ### Emoji shortcodes
 

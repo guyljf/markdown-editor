@@ -491,3 +491,20 @@ Checked the fixes ported onto upstream's code in the running app via
    (`MDITOR_USER_DATA_DIR` to override). Also: in Split view, setting the
    preview's `scrollTop` directly does nothing (scroll sync puts it back),
    so scroll the editor to move both.
+
+---
+
+## 2026-12-08 — follow-up: GH Ext strikethrough false positive fixed
+
+Fixes finding 1 of the entry above. `ghDetect.ts` no longer treats
+single-tilde `~text~` as GitHub-only. The same wrong claim also lived in
+the README's GH toggle bullet and in the welcome document's "GH Ext —
+toggle to see them turn on/off" section, where `~one tilde~` never turned
+off. Both now list single-tilde strikethrough under always-on GFM. (The
+Settings dialog already said it correctly.)
+
+Checked live with GH Ext off: a document with only `~one~` / `~~two~~`
+shows no hint and both render as `<del>`; adding an alert brings the hint
+back listing only "alerts"; the welcome document's hint lists alerts,
+footnotes and emoji shortcodes, and its table renders `~one tilde~` struck
+through.
