@@ -541,3 +541,50 @@ before it can still be skipped (in Tabs view the welcome document goes
 from "Code highlighting" straight to "Find your way around" in the last
 pixels, never marking "Handy extras"). A smoother fix would move the
 activation line down the pane over the last screenful of scroll.
+
+---
+
+## 2026-12-08 — outside changes: open document and Files panel (live e2e check)
+
+Checked how the app follows changes made by other programs, with
+throwaway tests on upstream's e2e harness (`e2e/harness.mjs`, real app,
+temp folder; the tests were not kept).
+
+### Open document — works
+
+- Clean document, outside overwrite: editor and preview reload in about
+  200 ms; stays clean; cursor kept.
+- Atomic replace (write a temp file, rename it over the original, as
+  editors and `git checkout` do): reloads the same way.
+- Unsaved edits, then an outside change: nothing is overwritten; banner
+  "a.md changed on disk." with **Reload** / **Keep my version**.
+- File deleted: text kept, marked unsaved; banner "a.md was deleted or
+  moved." with **Save** / **Dismiss**.
+
+### Files panel — works
+
+Each change showed up in about 330–370 ms (the panel's 300 ms debounce):
+new file, rename, delete, a new nested folder, a new file inside an
+expanded folder (which stays expanded), and removing a whole folder.
+Non-Markdown files, `node_modules`, hidden folders and folders with no
+Markdown in them stay out, as intended.
+
+### Finding (deferred — decide later whether to fix)
+
+**Renaming the open file outside the app is treated as a deletion.**
+Renaming `c.md` to `c2.md` in Finder (or `mv`, or `git mv`) while it's
+open: the Files panel shows `c2.md`, but the editor shows "c.md was
+deleted or moved.", marks the document unsaved (title `• c.md`), and no
+panel row is marked as current. **Save** writes `c.md` back, leaving two
+copies of the file.
+
+Why: `src/main/watcher.ts` (`watchDocument` → `watch(dir, …)`) watches the
+document's folder but ignores events for any name other than the
+document's own, so the new name never registers; the next check finds
+the old name missing and reports `deleted`. A possible fix: when the file
+goes missing, look in the same folder for a file that just appeared
+whose content equals what main last read (`state.known`), then retarget
+the document to it and tell the renderer (a new `renamed` change kind)
+instead of `deleted`. Moves to another folder would still read as a
+deletion, and two identical files would be ambiguous (fall back to
+`deleted`). Upstream behavior, not something this branch introduced.
