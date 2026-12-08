@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Heading } from '../markdown/headings';
 
 interface Props {
@@ -6,7 +7,7 @@ interface Props {
   currentIndex?: number;
 }
 
-export default function Toc({ headings, onSelect, currentIndex }: Props): JSX.Element {
+function Toc({ headings, onSelect, currentIndex }: Props): JSX.Element {
   if (headings.length === 0) {
     return (
       <aside className="toc toc-empty">
@@ -44,3 +45,7 @@ export default function Toc({ headings, onSelect, currentIndex }: Props): JSX.El
     </aside>
   );
 }
+
+// App re-renders on every keystroke; a long document's TOC has thousands of
+// entries, and its headings only change once typing pauses.
+export default memo(Toc);

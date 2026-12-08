@@ -38,6 +38,7 @@ import { spawn } from 'node:child_process';
 import * as readline from 'node:readline';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as os from 'node:os';
 
 const APP_DIR = path.resolve(import.meta.dirname, '../../..');
 const VITE_PORT = 5173;
@@ -145,10 +146,16 @@ const COMMANDS = {
     }
     log('vite ready.');
 
-    log('starting electron (--remote-debugging-port=' + CDP_PORT + ')...');
+    // A fresh profile per launch (like e2e/harness.mjs), unless
+    // MDITOR_USER_DATA_DIR names one. The shared dev profile would carry
+    // settings and crash-recovery copies of unsaved test documents from one
+    // session into the next, and into the user's own `npm run dev`.
+    const userDataDir =
+      process.env.MDITOR_USER_DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'mditor-driver-'));
+    log('starting electron (--remote-debugging-port=' + CDP_PORT + ', profile ' + userDataDir + ')...');
     electronProc = spawn(
       path.join(APP_DIR, 'node_modules/.bin/electron'),
-      [`--remote-debugging-port=${CDP_PORT}`, 'dist-main/main/main.js'],
+      [`--remote-debugging-port=${CDP_PORT}`, 'dist-main/main/main.js', `--user-data-dir=${userDataDir}`],
       {
         cwd: APP_DIR,
         stdio: 'ignore',

@@ -99,10 +99,17 @@ into). Ctrl-C to quit.
   permissions. Use `ss` for anything visual (layout, spacing, color,
   contrast); `text`/`dom` remain useful for content/state assertions
   where reading the DOM is more precise than eyeballing a pixel.
-- **`playwright-core` cannot be installed.** `npm install
-  playwright-core` 401s - this project's registry is a private
-  Artifactory proxy that only serves packages already vendored. That's
-  why the driver talks raw CDP instead of using `_electron`.
+- **Each `launch` gets a fresh, empty profile** (a temp
+  `--user-data-dir`), so every session starts from default settings, the
+  welcome document, and no recovery copies. Set `MDITOR_USER_DATA_DIR` to
+  reuse a profile across sessions on purpose. Before the 2026-12-08
+  upstream merge the driver used the shared dev profile; with upstream's
+  crash recovery that leaked unsaved test documents into the next session
+  (and into the user's own `npm run dev`).
+- **`playwright-core` installs now** (it is an upstream devDependency for
+  `npm run test:e2e`). It used to 401 on the old npm registry, which is why
+  this driver talks raw CDP instead of `_electron`; the driver still works
+  and needs no dependencies.
 - **Never trigger a real native dialog through this driver.** Clicking
   New/Open/Open Folder/Save (with no file yet)/Save As, or calling
   `window.api.openFile()` / `openFolder()` / `saveFileAs()` /
@@ -111,11 +118,11 @@ into). Ctrl-C to quit.
   app's own window, native OS dialogs are *not* part of Chromium's page
   surface, so neither `ss` nor `eval`/DOM queries can see or click them -
   the **only** way to clear one is `quit`, which kills the whole
-  Electron process out from under it. Safe alternative for testing the
-  save-error path:
-  call `window.api.saveFile({path, content})` directly with a path
-  whose directory doesn't exist - that one has no dialog, just resolves
-  to `null` and shows a dismissable-later error box (see below).
+  Electron process out from under it. Save and open failures no longer
+  use native error boxes (since the 2026-12-08 upstream merge): main
+  throws, and the renderer shows an in-app banner (`.banner`), which
+  `ss`/`text` can see. `window.api.saveFile` only accepts the path of
+  the window's own document and rejects anything else without a dialog.
 - **`window.api` can't be stubbed/spied from the page.**
   `contextBridge`-exposed objects reject property reassignment from
   the renderer silently (no throw, the write just doesn't stick) -
@@ -123,11 +130,6 @@ into). Ctrl-C to quit.
   .confirmDiscard.toString()` still showing the original source. You
   cannot intercept an IPC call this way; you can only observe its
   return value or side effects.
-- **`dialog.showErrorBox` still needs eventual dismissal.** Triggering
-  the save-error path above (bad path → real error alert) is safe to
-  *call* but leaves a real, undismissable-by-this-driver alert box
-  until you `quit`. Fine to do right before `quit` anyway; don't chain
-  more commands after it in the same session.
 - **`npm run dev`'s `concurrently -k` cross-kills.** If you `pkill` the
   Electron process by pattern while Vite is still running under
   `concurrently`, the `-k` (kill-others) flag silently kills Vite too -
@@ -136,8 +138,10 @@ into). Ctrl-C to quit.
   launches Vite and Electron as two independent child processes it
   holds direct handles to, instead of shelling out to `npm run dev`.
 - **`click-text`/`click` toggle state - don't assume the "off" starting
-  point.** `fileTreeVisible`, `ghMode`, view mode, etc. all persist across
-  launches via `localStorage`. Toggling one with `click-text` when you
+  point.** Within one profile, settings such as GH Ext on by default and
+  the default view persist via `localStorage` (panel visibility no longer
+  does since the 2026-12-08 upstream merge). Each `launch` starts from a
+  fresh profile unless `MDITOR_USER_DATA_DIR` is set. Toggling one with `click-text` when you
   don't actually know its current value can leave it in either state -
   chased two "real bugs" (an inactive-looking `Files` toggle, an
   inconsistent theme) through several rounds before realizing both were

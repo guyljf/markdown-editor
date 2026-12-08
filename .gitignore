@@ -8,3 +8,4 @@ dist-renderer/
 .idea/
 .claude/*
 !.claude/skills/
+e2e/.output/

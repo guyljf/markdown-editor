@@ -7,20 +7,25 @@ Cross-platform Electron markdown editor/viewer (React + CodeMirror). Solo projec
 
 Standard Electron three-process split:
 
-- `src/main/` — main process. `main.ts` (window/lifecycle, quit-confirmation flow),
-  `menu.ts` (native app menu → renderer actions via IPC), `ipc.ts` (file
-  read/write/open-dialog handlers), `fileOpenQueue.ts` (OS "open with" routing into
-  the single existing window), `spellcheck.ts` (native OS spellcheck wiring).
+- `src/main/` — main process. `main.ts` (windows/lifecycle, opening documents,
+  quit-confirmation flow), `menu.ts` (native app menu → renderer actions via IPC),
+  `ipc.ts` (save/export/dialog handlers), `watcher.ts` (on-disk changes to the
+  open file), `folder.ts`/`folderWalk.ts` (Files panel listing), `recovery.ts`
+  (per-window crash-recovery copies), `recent.ts` (Open Recent), `links.ts`
+  (following links), `fileOpenQueue.ts` (OS "open with" routing),
+  `spellcheck.ts` (native OS spellcheck wiring).
 - `src/preload/preload.ts` — context-bridge API surface exposed to the renderer as
   `window.api`.
 - `src/renderer/` — the UI. `App.tsx` is the top-level orchestrator (buffer state,
   dirty tracking, view mode, panel visibility). Components under
   `components/`: `Editor.tsx` (CodeMirror wrapper), `Preview.tsx` (rendered
-  markdown pane, incl. Mermaid), `FileTree.tsx` (folder browser), `Toc.tsx`
-  (heading outline panel), `Toolbar.tsx`, `SettingsDialog.tsx`,
-  `ShortcutsDialog.tsx`, `Tooltip.tsx`.
+  markdown pane, incl. Mermaid), `FilesPanel.tsx` (folder browser), `Toc.tsx`
+  (heading outline panel), `Toolbar.tsx`, `StatusBar.tsx`, `Banner.tsx`,
+  `SettingsDialog.tsx`, `ShortcutsDialog.tsx`. Editor extensions (lint, Vim,
+  tables, focus/typewriter modes, link completion) live in `editor/`.
 - `src/renderer/markdown/` — the markdown pipeline: `render.ts` (main renderer),
-  plus `headings.ts`/`slug.ts`/`strikethrough.ts`/`emoji.ts` extensions.
+  plus `headings.ts`, `slug.ts`, `emoji.ts`, `frontmatter.ts`, `stats.ts`, and
+  `ghDetect.ts` (GitHub-only syntax detection for the GH Ext hint).
 - `src/shared/types.ts` — types shared across main/preload/renderer.
 
 Build: Vite (renderer) + tsc (main) + esbuild (preload) → electron-builder for
@@ -45,7 +50,11 @@ propose something already considered and rejected (or already fixed).
 
 ## Conventions
 
-- No test suite exists yet (`npm run typecheck` is the only automated check).
+- Automated checks: `npm run typecheck`, and `npm run test:e2e` (upstream's
+  Playwright suite under `e2e/`; see `README.md`).
+- `origin` is the author's upstream repo; `fork` is this user's fork, where
+  `usability-initiative-pass` is pushed. Upstream was last merged in on
+  2026-12-08 (see `docs/decisions.md`).
 - Keep `README.md`'s keyboard-shortcuts table, `src/main/menu.ts`'s accelerators,
   and `ShortcutsDialog.tsx`'s displayed list all in agreement — these have drifted
   before (see `docs/usability-notes.md`, 2026-08-05 entry, on the Find/Replace

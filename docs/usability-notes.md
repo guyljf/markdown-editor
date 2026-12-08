@@ -442,3 +442,52 @@ intermittently lost `document.activeElement` entirely in this
 headless-launched window; folding multi-step keyboard interactions into
 one `eval` with internal `await`-based delays was reliable every time
 this was tried (see `SKILL.md`'s Gotchas).
+
+---
+
+## 2026-12-08 — after merging upstream 0.1.11: live check of the ported fixes
+
+Merged `origin/main` (upstream 0.1.10/0.1.11) into this branch; what was
+kept, replaced and dropped is in `docs/decisions.md` (2026-12-08 entry).
+Checked the fixes ported onto upstream's code in the running app via
+`run-mditor` (fresh profile, welcome document), plus `npm run typecheck`,
+`npm run build`, and upstream's `npm run test:e2e` (5/5 pass).
+
+### Confirmed working
+
+- Toolbar tooltips show shortcuts in the platform's form (`New (⌘N)`, …,
+  `Toggle Files panel (⌘⇧F)`).
+- TOC `aria-current` follows the reading position: in Split view via the
+  preview (which upstream's scroll sync drives from the editor), in Tabs
+  view via the editor's cursor line.
+- Divider: focusable, `role="separator"` with a label and value;
+  arrows step 2%, Shift+arrows 10%, Home/End clamp to 15%/85%; grip
+  visible.
+- Shortcuts dialog: focus moves in, Tab/Shift+Tab wrap, Escape closes and
+  returns focus to the `?` button.
+- GH Ext hint appears for alerts/footnotes/emoji with GH Ext off; its
+  button turns GH Ext on and the alert renders.
+- Active toggles (TOC, GH Ext, Split) share one style: soft fill, accent
+  text, no border ring.
+
+### Findings (not fixed in the merge)
+
+1. **GH Ext hint lists single-tilde strikethrough wrongly.** `ghDetect.ts`
+   flags `~text~` as GitHub-only, but marked's GFM mode renders it with GH
+   Ext off too (checked: `marked.parse('~one~', {gfm: true})` →
+   `<del>one</del>`). Predates the merge. Fix: drop the `strikethrough`
+   check from `detectGhOnlyFeatures`.
+2. **No TOC item is marked at the very bottom of a document with
+   footnotes.** With GH Ext on, marked-footnote appends a hidden
+   `<h2 class="sr-only">Footnotes</h2>`. The preview counts it as a
+   heading and the TOC doesn't, so once it reaches the top of the pane
+   the current index points past the TOC's last item. Upstream's own
+   preview heading lookups (`scrollToHeading`, `headingIndexAtCoords`)
+   use the same `h1…h6` selector, so they share the edge case.
+3. **Testing gotcha, now fixed in the driver:** upstream's crash recovery
+   restored an unsaved test document from one driver session into the
+   next, because the driver used the shared dev profile. `driver.mjs` now
+   launches each session with a fresh `--user-data-dir`
+   (`MDITOR_USER_DATA_DIR` to override). Also: in Split view, setting the
+   preview's `scrollTop` directly does nothing (scroll sync puts it back),
+   so scroll the editor to move both.

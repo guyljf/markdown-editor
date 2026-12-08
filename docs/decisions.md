@@ -66,7 +66,10 @@ richer surface (it's next to the other startup-defaults controls, with a
   setting that already has a working control elsewhere. Worth reconsidering
   if more startup-only settings want a menu presence later.
 
-**Status:** active
+**Status:** superseded by the 2026-12-08 upstream-merge entry below.
+Upstream built exactly the "push settings to main + rebuild the menu"
+channel this entry ruled too heavy (`MenuTogglesSet`), and "Show Welcome
+on Launch" is now a working checkbox in the View menu.
 
 ---
 
@@ -201,5 +204,74 @@ pattern: move `settings.ts`'s persistence behind IPC to a file.
   underlying Chromium storage-service internals aren't something this
   app can control or patch around; a file via IPC sidesteps the question
   entirely and is the more robust choice for this kind of data anyway.
+
+**Status:** superseded by the 2026-12-08 upstream-merge entry below. Our
+`draft.json` implementation was replaced by upstream's
+`src/main/recovery.ts`, which reaches the same conclusion independently
+(one file per window under `userData/recovery/`, written aside and
+renamed over the old copy). The `localStorage` durability finding above
+still stands and still applies to `settings.ts`.
+
+---
+
+## 2026-12-08 — Merge upstream 0.1.11: upstream wins where both sides built the same feature
+
+**Context:** This branch forked from `shakedzy/markdown-editor` at
+`dd9f732` (2026-07-23). Upstream then shipped 0.1.10 and 0.1.11
+(`af6176e`, `3f68782`, `4edfd33`): a Files panel, crash recovery,
+auto-save, file watching, lint, Vim mode, e2e tests and more. Several of
+these duplicate what this branch built during the 2026-08-05 usability
+pass. A trial merge conflicted in 15 files (52 hunks), and both sides
+had used the version numbers 0.1.10 and 0.1.11.
+
+**Decision:** Merged `origin/main` into `usability-initiative-pass`
+(rather than rebasing). Where both sides built the same feature,
+upstream's version was kept and ours removed:
+
+- Folder browser: our `FileTree.tsx` and folder IPC were removed in
+  favor of upstream's `FilesPanel.tsx`, which already has full ARIA tree
+  semantics with arrow/Home/End navigation, live updates, and Open
+  Recent. Our `Cmd/Ctrl+Shift+E` toggle also collided with upstream's
+  Export to PDF; upstream's toggle is `Cmd/Ctrl+Shift+F`.
+- Crash recovery: our `draft.json` was replaced by upstream's
+  `recovery.ts` (see the superseded entry above).
+- The Save/Don't Save/Cancel prompt before replacing a document,
+  open/save error reporting (upstream shows in-app banners instead of
+  our native error boxes), and the "Show Welcome on Launch" menu item.
+- Proportional split-view scroll sync, replaced by upstream's
+  block-anchored `useScrollSync`.
+
+Kept from this branch, ported onto upstream's code, because upstream has
+no equivalent: shortcut hints in toolbar tooltips (now via upstream's
+`shortcut()` helper, so macOS shows ⌘), dialog focus traps and
+`aria-labelledby`, the TOC's `aria-current` heading, the
+keyboard-operable divider and its grip, the single `button.active`
+style, the preview's 40px left padding, the GH Ext hint banner, and the
+removal of the unused `Tooltip.tsx`.
+
+Dropped with no replacement: remembering the layout across launches
+(TOC visible, active tab, File Tree visible, last view mode), reopening
+the last folder on launch, and the File Tree's show-hidden-files toggle.
+Our layout memory worked by writing the current view into
+`settings.defaultView` on every toggle. Upstream now syncs settings
+across windows (`onSettingsSaved`), so porting it as-is would let one
+window's toggles rewrite the Settings dialog's default and spread to
+every other open window. It needs its own design: keep "last layout"
+apart from "default view", and decide whether it is per-window or
+global.
+
+Versions: `package.json` is 0.1.11 on both sides, so it merged cleanly.
+The `v0.1.10`/`v0.1.11` tags point at upstream's commits; this branch's
+own "Bump version" commits to those numbers remain in its history only.
+The next version bump here should be 0.1.12 or higher.
+
+**Alternatives considered:**
+- Rebase this branch onto upstream — rejected: the branch is already
+  pushed to `fork`, so a rebase rewrites published history, and most of
+  its 11 commits would conflict one by one against the same rewritten
+  files.
+- Keep our implementations alongside or instead of upstream's —
+  rejected: two folder sidebars and two recovery systems make no sense,
+  and upstream's versions do more and have e2e tests.
 
 **Status:** active
